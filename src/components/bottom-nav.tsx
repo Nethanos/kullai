@@ -44,6 +44,46 @@ function Indicator({ active }: { active: boolean }) {
   return <span aria-hidden className={`absolute inset-x-5 top-0 h-[3px] rounded-b ${active ? "bg-grafite" : "bg-transparent"}`} />;
 }
 
+/** Every section, in the desktop sidebar (from `lg`), where they all fit. */
+const SIDE: ReadonlyArray<{ segment: Segment; label: string; icon: LucideIcon }> = [
+  ...TABS,
+  { segment: "/configuracoes", label: "Configurações", icon: Settings },
+];
+
+function useIsActive(projectId: string) {
+  const pathname = usePathname();
+  const base = `/obras/${projectId}`;
+  return (segment: Segment) => (segment === "" ? pathname === base : pathname.startsWith(`${base}${segment}`));
+}
+
+/** Sections of the open project in the desktop sidebar. Below `lg` the `BottomNav` takes over. */
+export function SideNav({ projectId }: { projectId: string }) {
+  const isActive = useIsActive(projectId);
+  return (
+    <nav aria-label="Seções da obra">
+      <ul className="space-y-0.5">
+        {SIDE.map(({ segment, label, icon: Icon }) => {
+          const current = isActive(segment);
+          return (
+            <li key={label} className={segment === "/configuracoes" ? "mt-3 border-t border-linha pt-3" : undefined}>
+              <Link
+                href={`/obras/${projectId}${segment}`}
+                aria-current={current ? "page" : undefined}
+                className={`flex items-center gap-3 rounded-md px-3 py-2 text-[15px] font-medium transition-colors ${
+                  current ? "bg-concreto text-grafite" : "text-lapis hover:bg-concreto/60 hover:text-grafite"
+                }`}
+              >
+                <Icon className="size-[18px] shrink-0" strokeWidth={current ? 2.4 : 1.8} aria-hidden />
+                {label}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
 /** Tabs of the open project. The project comes from the URL (`/obras/[projectId]/...`). */
 export function BottomNav({ projectId }: { projectId: string }) {
   const pathname = usePathname();
@@ -51,7 +91,7 @@ export function BottomNav({ projectId }: { projectId: string }) {
   const sheet = useRef<HTMLDialogElement>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const isActive = (segment: Segment) => (segment === "" ? pathname === base : pathname.startsWith(`${base}${segment}`));
+  const isActive = useIsActive(projectId);
   const moreActive = MORE.some(({ segment }) => isActive(segment));
 
   // Close the sheet on page change (tapped link or browser back).
@@ -63,7 +103,7 @@ export function BottomNav({ projectId }: { projectId: string }) {
     <>
       <nav
         aria-label="Seções da obra"
-        className="fixed inset-x-0 bottom-0 z-20 border-t border-linha bg-papel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
+        className="fixed inset-x-0 bottom-0 z-20 border-t border-linha bg-papel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden"
       >
         <ul className="mx-auto grid max-w-md grid-cols-5 min-[480px]:max-w-lg min-[480px]:grid-cols-6">
           {TABS.map(({ segment, label, icon: Icon, ifRoom }) => {

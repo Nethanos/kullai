@@ -74,7 +74,7 @@ async function BottlenecksList({ params }: Pick<PageProps<"/obras/[projectId]/ga
           </span>
         </h3>
         {open.length > 0 ? (
-          <ul className="space-y-3">
+          <ul className="space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-3 lg:space-y-0">
             {open.map((task) => (
               <BottleneckItem key={task.id} task={task} today={today} />
             ))}
@@ -92,7 +92,7 @@ async function BottlenecksList({ params }: Pick<PageProps<"/obras/[projectId]/ga
             <span className="font-semibold">Concluídas</span>
             <span className="text-sm text-lapis">{done.length}</span>
           </h3>
-          <ul className="space-y-3">
+          <ul className="space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-3 lg:space-y-0">
             {done.map((task) => (
               <BottleneckItem key={task.id} task={task} today={today} />
             ))}

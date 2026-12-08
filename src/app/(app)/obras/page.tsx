@@ -17,7 +17,7 @@ export const metadata: Metadata = { title: "Obras" };
 
 export default function ProjectsPage() {
   return (
-    <div className="pb-10">
+    <div className="mx-auto max-w-md pb-10 sm:max-w-xl lg:max-w-5xl lg:px-6 lg:pt-6">
       <header className="flex items-center gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4">
         <AppMark className="size-9" />
         <h1 className="wide flex-1 text-[1.6rem] font-bold tracking-tight">Obras</h1>
@@ -45,7 +45,7 @@ async function ProjectsList() {
     <div className="space-y-4 px-4">
       <Link
         href="/obras/nova"
-        className="flex h-12 items-center justify-center gap-2 rounded-lg bg-grafite font-semibold text-papel hover:bg-prumo"
+        className="flex h-12 items-center justify-center gap-2 rounded-lg bg-grafite font-semibold text-papel hover:bg-prumo lg:w-fit lg:px-6"
       >
         <Plus className="size-5" aria-hidden />
         Nova obra
@@ -58,7 +58,7 @@ async function ProjectsList() {
       ) : null}
 
       {active.length > 0 ? (
-        <ul className="space-y-3">
+        <ul className="space-y-3 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0 xl:grid-cols-3">
           {active.map((project) => (
             <li key={project.id}>
               <ProjectCard project={project} summary={summaryOf(project.id)} />
@@ -73,7 +73,7 @@ async function ProjectsList() {
             <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
             Arquivadas ({archived.length})
           </summary>
-          <ul className="mt-2 space-y-3">
+          <ul className="mt-2 space-y-3 lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0 xl:grid-cols-3">
             {archived.map((project) => (
               <li key={project.id}>
                 <ProjectCard project={project} summary={summaryOf(project.id)} />
@@ -93,7 +93,7 @@ function ProjectCard({ project, summary }: { project: ProjectWithRole; summary: 
   return (
     <Link
       href={`/obras/${project.id}`}
-      className={`block rounded-lg border border-linha bg-papel p-4 hover:border-grafite ${isArchived ? "opacity-70" : ""}`}
+      className={`block h-full rounded-lg border border-linha bg-papel p-4 hover:border-grafite ${isArchived ? "opacity-70" : ""}`}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">

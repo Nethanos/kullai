@@ -111,7 +111,7 @@ async function TriageList({ params }: Pick<PageProps<"/obras/[projectId]">, "par
       <p className="mb-3 px-1 text-sm text-lapis">
         {events.length === 1 ? "1 evento aguardando revisão" : `${events.length} eventos aguardando revisão`}
       </p>
-      <ul className="space-y-3">
+      <ul className="space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4 lg:space-y-0">
         {events.map((event) => (
           <li key={event.id}>
             <TriageCard event={event} context={context} />

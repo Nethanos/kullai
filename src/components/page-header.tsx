@@ -4,14 +4,28 @@ import { logoutAction } from "@/app/(auth)/actions";
 /** Section title inside a project (the project name lives in the header). */
 export function SectionHeader({ title, description }: { title: string; description: string }) {
   return (
-    <div className="px-5 pt-2 pb-4">
+    <div className="px-5 pt-2 pb-4 lg:pt-4">
       <h2 className="text-lg font-semibold">{title}</h2>
       <p className="mt-0.5 text-sm text-lapis">{description}</p>
     </div>
   );
 }
 
-export function LogoutButton() {
+/** `labeled`: icon and text, for the desktop sidebar; otherwise icon only. */
+export function LogoutButton({ labeled = false }: { labeled?: boolean }) {
+  if (labeled) {
+    return (
+      <form action={logoutAction}>
+        <button
+          type="submit"
+          className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-[15px] font-medium text-lapis hover:bg-concreto/60 hover:text-grafite"
+        >
+          <LogOut className="size-[18px] shrink-0" strokeWidth={1.8} aria-hidden />
+          Sair da conta
+        </button>
+      </form>
+    );
+  }
   return (
     <form action={logoutAction}>
       <button

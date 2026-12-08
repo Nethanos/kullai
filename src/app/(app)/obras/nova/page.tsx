@@ -8,7 +8,7 @@ export const metadata: Metadata = { title: "Nova obra" };
 
 export default function NewProjectPage() {
   return (
-    <div className="px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-10">
+    <div className="mx-auto max-w-md px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-10 lg:pt-10">
       <Link href="/obras" className="-ml-1 inline-flex items-center gap-1 text-sm text-lapis hover:text-grafite">
         <ChevronLeft className="size-4" aria-hidden />
         Obras

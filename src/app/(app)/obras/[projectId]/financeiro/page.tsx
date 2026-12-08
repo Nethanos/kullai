@@ -45,56 +45,58 @@ async function FinanceContent({ params }: Pick<PageProps<"/obras/[projectId]/fin
   );
 
   return (
-    <>
-      <section aria-label="Totais de gastos aprovados" className="mx-4 rounded-lg bg-grafite px-5 py-5 text-papel">
-        <p className="text-sm text-papel/70">Total gasto</p>
-        <p className="wide mt-1 text-[2.5rem] leading-none font-bold tracking-tight tabular-nums">
-          {formatBRL(totals.total)}
-        </p>
-        {usage && project.planned_budget !== null ? (
-          <div className="mt-4">
-            <BudgetBar usage={usage} budget={project.planned_budget} tone="dark" />
-          </div>
-        ) : null}
-        <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-papel/15 pt-4">
-          <div>
-            <dt className="text-sm text-papel/70">Material</dt>
-            <dd className="wide mt-0.5 text-lg font-semibold tabular-nums">{formatBRL(totals.material)}</dd>
-          </div>
-          <div>
-            <dt className="text-sm text-papel/70">Mão de obra</dt>
-            <dd className="wide mt-0.5 text-lg font-semibold tabular-nums">{formatBRL(totals.labor)}</dd>
-          </div>
-        </dl>
-        <p className="mt-4 text-xs text-papel/60">
-          {totals.count === 1 ? "1 gasto aprovado" : `${totals.count} gastos aprovados`}
-        </p>
-      </section>
+    <div className="lg:grid lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start lg:gap-2">
+      <div className="lg:sticky lg:top-6">
+        <section aria-label="Totais de gastos aprovados" className="mx-4 rounded-lg bg-grafite px-5 py-5 text-papel">
+          <p className="text-sm text-papel/70">Total gasto</p>
+          <p className="wide mt-1 text-[2.5rem] leading-none font-bold tracking-tight tabular-nums">
+            {formatBRL(totals.total)}
+          </p>
+          {usage && project.planned_budget !== null ? (
+            <div className="mt-4">
+              <BudgetBar usage={usage} budget={project.planned_budget} tone="dark" />
+            </div>
+          ) : null}
+          <dl className="mt-5 grid grid-cols-2 gap-4 border-t border-papel/15 pt-4">
+            <div>
+              <dt className="text-sm text-papel/70">Material</dt>
+              <dd className="wide mt-0.5 text-lg font-semibold tabular-nums">{formatBRL(totals.material)}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-papel/70">Mão de obra</dt>
+              <dd className="wide mt-0.5 text-lg font-semibold tabular-nums">{formatBRL(totals.labor)}</dd>
+            </div>
+          </dl>
+          <p className="mt-4 text-xs text-papel/60">
+            {totals.count === 1 ? "1 gasto aprovado" : `${totals.count} gastos aprovados`}
+          </p>
+        </section>
 
-      {materials.length > 0 ? (
-        <Link
-          href={`/obras/${project.id}/materiais`}
-          className="mx-4 mt-3 flex items-center gap-3 rounded-lg border border-linha bg-papel px-4 py-3 hover:border-grafite"
-        >
-          <ClipboardList className="size-5 shrink-0 text-lapis" aria-hidden />
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-semibold">
-              {listHasPrices ? `Lista de materiais: ${formatBRL(plannedMaterials)} previstos` : "Lista de materiais sem preços"}
+        {materials.length > 0 ? (
+          <Link
+            href={`/obras/${project.id}/materiais`}
+            className="mx-4 mt-3 flex items-center gap-3 rounded-lg border border-linha bg-papel px-4 py-3 hover:border-grafite"
+          >
+            <ClipboardList className="size-5 shrink-0 text-lapis" aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold">
+                {listHasPrices ? `Lista de materiais: ${formatBRL(plannedMaterials)} previstos` : "Lista de materiais sem preços"}
+              </span>
+              <span className="block text-sm text-lapis">
+                {purchasedMaterials} de {materials.length} {materials.length === 1 ? "item comprado" : "itens comprados"}
+              </span>
             </span>
-            <span className="block text-sm text-lapis">
-              {purchasedMaterials} de {materials.length} {materials.length === 1 ? "item comprado" : "itens comprados"}
-            </span>
-          </span>
-          <ChevronRight className="size-5 shrink-0 text-lapis" aria-hidden />
-        </Link>
-      ) : null}
+            <ChevronRight className="size-5 shrink-0 text-lapis" aria-hidden />
+          </Link>
+        ) : null}
+      </div>
 
       {groups.length === 0 ? (
         <EmptyState icon={Wallet} title="Nenhum gasto aprovado">
           Comprovantes e notas aprovados na Triagem aparecem aqui, somados nos totais.
         </EmptyState>
       ) : (
-        <div className="mt-6 space-y-6 px-4">
+        <div className="mt-6 space-y-6 px-4 lg:mt-0">
           {groups.map((group) => (
             <section key={group.day} aria-labelledby={`day-${group.day}`}>
               <h3 id={`day-${group.day}`} className="mb-2 px-1 text-sm font-semibold text-lapis">
@@ -113,7 +115,7 @@ async function FinanceContent({ params }: Pick<PageProps<"/obras/[projectId]/fin
           ))}
         </div>
       )}
-    </>
+    </div>
   );
 }
 

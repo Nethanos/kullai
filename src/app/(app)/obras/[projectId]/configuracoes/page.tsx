@@ -36,7 +36,7 @@ export default function SettingsPage({ params }: PageProps<"/obras/[projectId]/c
 
 function Block({ id, title, children }: { id?: string; title: string; children: React.ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id ?? title}-title`} className="scroll-mt-4 rounded-lg border border-linha bg-papel p-4">
+    <section id={id} aria-labelledby={`${id ?? title}-title`} className="scroll-mt-4 rounded-lg border border-linha bg-papel p-4 lg:mb-4 lg:break-inside-avoid">
       <h3 id={`${id ?? title}-title`} className="mb-3 font-semibold">
         {title}
       </h3>
@@ -56,7 +56,7 @@ async function Settings({ params }: Pick<PageProps<"/obras/[projectId]/configura
   const kullaiNumber = getAppEnv().KULLAI_WHATSAPP_NUMBER;
 
   return (
-    <div className="space-y-4 px-4">
+    <div className="space-y-4 px-4 lg:columns-2 lg:gap-4 lg:space-y-0">
       <Block id="whatsapp" title="Grupo do WhatsApp">
         {project.whatsapp_group_jid ? (
           <>

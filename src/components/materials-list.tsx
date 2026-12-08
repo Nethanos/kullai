@@ -49,7 +49,7 @@ export function MaterialsList({ items }: { items: ReadonlyArray<MaterialItemView
   }
 
   return (
-    <section aria-label="Itens da lista" className="mt-6">
+    <section aria-label="Itens da lista" className="mt-6 lg:mt-0">
       <div role="radiogroup" aria-label="Mostrar" className="mx-4 grid grid-cols-3 rounded-md bg-concreto p-1 ring-1 ring-linha">
         {FILTERS.map(({ id, label }) => {
           const count =

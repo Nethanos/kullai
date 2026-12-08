@@ -134,10 +134,12 @@ async function MaterialsContent({ params }: Pick<PageProps<"/obras/[projectId]/m
   }
 
   return (
-    <>
-      <Summary summary={summary} />
-      <MaterialsImport projectId={project.id} hasList />
+    <div className="lg:grid lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start lg:gap-2">
+      <div className="lg:sticky lg:top-6">
+        <Summary summary={summary} />
+        <MaterialsImport projectId={project.id} hasList />
+      </div>
       <MaterialsList items={items} />
-    </>
+    </div>
   );
 }

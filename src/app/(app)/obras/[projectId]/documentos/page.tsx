@@ -60,5 +60,9 @@ async function DocumentsContent({ params }: Pick<PageProps<"/obras/[projectId]/d
     })),
   }));
 
-  return <DocumentsList documents={views} />;
+  return (
+    <div className="lg:max-w-4xl">
+      <DocumentsList documents={views} />
+    </div>
+  );
 }
