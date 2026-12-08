@@ -8,8 +8,8 @@ export type Db = SupabaseClient<Database>;
 let serviceClient: Db | null = null;
 
 /**
- * Cliente com service role: ignora RLS. Uso exclusivo da ingestão (webhook/harness),
- * que não tem usuário logado. A interface usa `getUserDb()`.
+ * Service role client: bypasses RLS. Used exclusively by ingestion (webhook/harness),
+ * which has no logged-in user. The UI uses `getUserDb()`.
  */
 export function getServiceDb(): Db {
   if (serviceClient === null) {

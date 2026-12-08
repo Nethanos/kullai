@@ -1,4 +1,4 @@
-/** Marca do kullAi (mesmo desenho de `src/app/icon.svg`). */
+/** kullAi mark (same drawing as `src/app/icon.svg`). */
 export function AppMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 64 64" className={className} aria-hidden>

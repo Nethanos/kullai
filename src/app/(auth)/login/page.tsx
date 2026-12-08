@@ -8,7 +8,7 @@ import { loginAction } from "../actions";
 
 export const metadata: Metadata = { title: "Entrar" };
 
-const ERROS: Record<string, string> = {
+const ERRORS: Record<string, string> = {
   link: "O link expirou ou já foi usado. Entre com sua senha ou peça um novo link.",
 };
 
@@ -43,13 +43,13 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
 async function LoginContent({ searchParams }: Pick<PageProps<"/login">, "searchParams">) {
   const params = await searchParams;
   const next = safeNextPath(params.next, "/");
-  const erro = typeof params.erro === "string" ? ERROS[params.erro] : undefined;
+  const error = typeof params.erro === "string" ? ERRORS[params.erro] : undefined;
 
   return (
     <>
-      {erro ? (
+      {error ? (
         <p role="alert" className="mt-6 rounded-lg bg-interdicao-claro px-4 py-3 text-sm text-interdicao">
-          {erro}
+          {error}
         </p>
       ) : null}
       <AuthForm

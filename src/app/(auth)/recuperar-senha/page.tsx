@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AuthForm } from "@/components/auth/auth-form";
 import { AuthShell } from "@/components/auth/auth-shell";
-import { recuperarSenhaAction } from "../actions";
+import { forgotPasswordAction } from "../actions";
 
 export const metadata: Metadata = { title: "Recuperar senha" };
 
-export default function RecuperarSenhaPage() {
+export default function ForgotPasswordPage() {
   return (
     <AuthShell
       title="Recuperar senha"
@@ -20,7 +20,7 @@ export default function RecuperarSenhaPage() {
       }
     >
       <AuthForm
-        action={recuperarSenhaAction}
+        action={forgotPasswordAction}
         submitLabel="Enviar link"
         fields={[{ name: "email", label: "Email da conta", type: "email", autoComplete: "email" }]}
       />

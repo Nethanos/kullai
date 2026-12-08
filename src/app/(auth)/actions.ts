@@ -17,7 +17,7 @@ function field(form: FormData, key: string): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** Mensagens do Supabase Auth traduzidas para a voz da interface. */
+/** Supabase Auth messages translated into the UI voice. */
 function authErrorMessage(code: string | undefined, fallback: string): string {
   switch (code) {
     case "invalid_credentials":
@@ -41,10 +41,10 @@ function authErrorMessage(code: string | undefined, fallback: string): string {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Destino pós-login sem `next`: última obra aberta (cookie do proxy) ou a lista de obras. */
-async function destinoPadrao(): Promise<string> {
-  const ultimaObra = (await cookies()).get("obra_atual")?.value;
-  return ultimaObra && UUID.test(ultimaObra) ? `/obras/${ultimaObra}` : "/obras";
+/** Post-login destination without `next`: last opened project (proxy cookie) or the project list. */
+async function defaultDestination(): Promise<string> {
+  const lastProject = (await cookies()).get("current_project")?.value;
+  return lastProject && UUID.test(lastProject) ? `/obras/${lastProject}` : "/obras";
 }
 
 function confirmUrl(next: string): string {
@@ -63,18 +63,18 @@ export async function loginAction(_prev: AuthFormState, form: FormData): Promise
   if (error) return { error: authErrorMessage(error.code, "Não foi possível entrar. Tente de novo."), info: null };
 
   const next = safeNextPath(field(form, "next"), "/");
-  // Server Actions redirecionam sem passar pelo proxy, então "/" é resolvido aqui.
-  redirect(next === "/" ? await destinoPadrao() : next);
+  // Server Actions redirect without going through the proxy, so "/" is resolved here.
+  redirect(next === "/" ? await defaultDestination() : next);
 }
 
-export async function cadastroAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
+export async function signUpAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
   const parsed = z
     .object({
-      nome: z.string().trim().min(1, "Informe seu nome").max(120, "Nome muito longo"),
+      name: z.string().trim().min(1, "Informe seu nome").max(120, "Nome muito longo"),
       email: EmailSchema,
       password: PasswordSchema,
     })
-    .safeParse({ nome: field(form, "nome"), email: field(form, "email"), password: form.get("password") });
+    .safeParse({ name: field(form, "name"), email: field(form, "email"), password: form.get("password") });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Revise os dados.", info: null };
 
   const next = safeNextPath(field(form, "next"), "/obras");
@@ -82,11 +82,11 @@ export async function cadastroAction(_prev: AuthFormState, form: FormData): Prom
   const { data, error } = await db.auth.signUp({
     email: parsed.data.email,
     password: parsed.data.password,
-    options: { data: { nome: parsed.data.nome }, emailRedirectTo: confirmUrl(next) },
+    options: { data: { name: parsed.data.name }, emailRedirectTo: confirmUrl(next) },
   });
   if (error) return { error: authErrorMessage(error.code, "Não foi possível criar a conta. Tente de novo."), info: null };
 
-  // Confirmação de email desligada no projeto: já existe sessão.
+  // Email confirmation disabled in the Supabase project: a session already exists.
   if (data.session) redirect(next);
 
   return {
@@ -95,7 +95,7 @@ export async function cadastroAction(_prev: AuthFormState, form: FormData): Prom
   };
 }
 
-export async function recuperarSenhaAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
+export async function forgotPasswordAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
   const email = EmailSchema.safeParse(field(form, "email"));
   if (!email.success) return { error: "Informe um email válido.", info: null };
 
@@ -104,14 +104,14 @@ export async function recuperarSenhaAction(_prev: AuthFormState, form: FormData)
   if (error && (error.code === "over_email_send_rate_limit" || error.code === "over_request_rate_limit")) {
     return { error: authErrorMessage(error.code, ""), info: null };
   }
-  // Mesma resposta exista ou não a conta (não revela emails cadastrados).
+  // Same response whether or not the account exists (does not reveal registered emails).
   return { error: null, info: `Se houver uma conta para ${email.data}, enviamos um link para criar uma nova senha.` };
 }
 
-export async function redefinirSenhaAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
+export async function resetPasswordAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
   const password = PasswordSchema.safeParse(form.get("password"));
   if (!password.success) return { error: password.error.issues[0]?.message ?? "Senha inválida.", info: null };
-  if (form.get("password") !== form.get("confirmacao")) return { error: "As senhas não conferem.", info: null };
+  if (form.get("password") !== form.get("confirmation")) return { error: "As senhas não conferem.", info: null };
 
   const db = await getUserDb();
   const { error } = await db.auth.updateUser({ password: password.data });

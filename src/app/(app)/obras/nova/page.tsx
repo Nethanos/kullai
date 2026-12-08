@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
-import { ObraForm } from "@/components/obra-form";
-import { criarObraAction } from "../actions";
+import { ProjectForm } from "@/components/project-form";
+import { createProjectAction } from "../actions";
 
 export const metadata: Metadata = { title: "Nova obra" };
 
-export default function NovaObraPage() {
+export default function NewProjectPage() {
   return (
     <div className="px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-10">
       <Link href="/obras" className="-ml-1 inline-flex items-center gap-1 text-sm text-lapis hover:text-grafite">
@@ -17,7 +17,7 @@ export default function NovaObraPage() {
       <p className="mt-1 mb-6 text-sm text-lapis">
         Depois de criar, você recebe um código para vincular o grupo do WhatsApp da obra.
       </p>
-      <ObraForm action={criarObraAction} submitLabel="Criar obra" />
+      <ProjectForm action={createProjectAction} submitLabel="Criar obra" />
     </div>
   );
 }

@@ -6,23 +6,23 @@ import { MediaBase64ResponseSchema } from "./schema";
 
 const MEDIA_TIMEOUT_MS = 25_000;
 
-/** Remove um eventual prefixo `data:<mime>;base64,`. */
+/** Strips a possible `data:<mime>;base64,` prefix. */
 function stripDataUrl(base64: string): string {
   const comma = base64.indexOf(",");
   return base64.startsWith("data:") && comma !== -1 ? base64.slice(comma + 1) : base64;
 }
 
-/** Mimetype usado só quando nem a mensagem nem a Evolution API informam um. */
+/** Mimetype used only when neither the message nor the Evolution API provides one. */
 export const DEFAULT_MIME_TYPES = {
   audio: "audio/ogg",
-  imagem: "image/jpeg",
-  documento: "application/pdf",
+  image: "image/jpeg",
+  document: "application/pdf",
 } as const;
 
 /**
- * Baixa a mídia de uma mensagem em base64 pela Evolution API.
- * Mantém o mimetype original da mensagem; a resposta da API é usada apenas como fallback.
- * Somente leitura: nenhum endpoint de envio é usado (regra de silêncio).
+ * Downloads a message's media as base64 through the Evolution API.
+ * Keeps the message's original mimetype; the API response is used only as a fallback.
+ * Read-only: no send endpoint is used (silence rule).
  */
 export async function fetchMediaBase64(
   env: EvolutionEnv,
@@ -41,12 +41,12 @@ export async function fetchMediaBase64(
 
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
-    throw new Error(`Evolution API getBase64FromMediaMessage falhou (${response.status}): ${detail.slice(0, 300)}`);
+    throw new Error(`Evolution API getBase64FromMediaMessage failed (${response.status}): ${detail.slice(0, 300)}`);
   }
 
   const parsed = MediaBase64ResponseSchema.safeParse(await response.json());
   if (!parsed.success) {
-    throw new Error(`Resposta inesperada da Evolution API: ${z.prettifyError(parsed.error)}`);
+    throw new Error(`Unexpected Evolution API response: ${z.prettifyError(parsed.error)}`);
   }
 
   return {

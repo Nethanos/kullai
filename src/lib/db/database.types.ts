@@ -23,189 +23,189 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "documentos": {
+            "documents": {
                   Row: {
-                    "created_at": string,"id": string,"mime_type": string,"nome_arquivo": string | null,"obra_id": string,"remetente": string,"storage_path": string,"tamanho_bytes": number,"tipo_midia": string,"whatsapp_message_id": string
+                    "created_at": string,"file_name": string | null,"id": string,"media_type": string,"mime_type": string,"project_id": string,"sender": string,"size_bytes": number,"storage_path": string,"whatsapp_message_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"id"?: string,"mime_type": string,"nome_arquivo"?: string | null,"obra_id": string,"remetente": string,"storage_path": string,"tamanho_bytes": number,"tipo_midia": string,"whatsapp_message_id": string
+                    "created_at"?: string,"file_name"?: string | null,"id"?: string,"media_type": string,"mime_type": string,"project_id": string,"sender": string,"size_bytes": number,"storage_path": string,"whatsapp_message_id": string
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"mime_type"?: string,"nome_arquivo"?: string | null,"obra_id"?: string,"remetente"?: string,"storage_path"?: string,"tamanho_bytes"?: number,"tipo_midia"?: string,"whatsapp_message_id"?: string
+                    "created_at"?: string,"file_name"?: string | null,"id"?: string,"media_type"?: string,"mime_type"?: string,"project_id"?: string,"sender"?: string,"size_bytes"?: number,"storage_path"?: string,"whatsapp_message_id"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "documentos_obra_id_fkey"
-      columns: ["obra_id"]
+      foreignKeyName: "documents_project_id_fkey"
+      columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "obras"
+      referencedRelation: "projects"
       referencedColumns: ["id"]
     }
                   ]
-                },"eventos_obra": {
+                },"expense_materials": {
                   Row: {
-                    "concluido": boolean,"created_at": string,"dados_extraidos": NonNullable<Json>,"id": string,"obra_id": string,"parte": number,"remetente": string,"status": string,"texto_original_ou_transcricao": string,"tipo_evento": string,"tipo_midia": string,"whatsapp_message_id": string
+                    "created_at": string,"event_id": string,"material_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "concluido"?: boolean,"created_at"?: string,"dados_extraidos": NonNullable<Json>,"id"?: string,"obra_id": string,"parte"?: number,"remetente": string,"status"?: string,"texto_original_ou_transcricao": string,"tipo_evento": string,"tipo_midia": string,"whatsapp_message_id": string
+                    "created_at"?: string,"event_id": string,"material_id": string
                   }
                   Update: {
-                    "concluido"?: boolean,"created_at"?: string,"dados_extraidos"?: NonNullable<Json>,"id"?: string,"obra_id"?: string,"parte"?: number,"remetente"?: string,"status"?: string,"texto_original_ou_transcricao"?: string,"tipo_evento"?: string,"tipo_midia"?: string,"whatsapp_message_id"?: string
+                    "created_at"?: string,"event_id"?: string,"material_id"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "eventos_obra_obra_id_fkey"
-      columns: ["obra_id"]
+      foreignKeyName: "expense_materials_event_id_fkey"
+      columns: ["event_id"]
 isOneToOne: false
-      referencedRelation: "obras"
-      referencedColumns: ["id"]
-    }
-                  ]
-                },"gasto_materiais": {
-                  Row: {
-                    "created_at": string,"evento_id": string,"material_id": string
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "created_at"?: string,"evento_id": string,"material_id": string
-                  }
-                  Update: {
-                    "created_at"?: string,"evento_id"?: string,"material_id"?: string
-                  }
-                  Relationships: [
-                    {
-      foreignKeyName: "gasto_materiais_evento_id_fkey"
-      columns: ["evento_id"]
-isOneToOne: false
-      referencedRelation: "eventos_obra"
+      referencedRelation: "project_events"
       referencedColumns: ["id"]
     },{
-      foreignKeyName: "gasto_materiais_material_id_fkey"
+      foreignKeyName: "expense_materials_material_id_fkey"
       columns: ["material_id"]
 isOneToOne: false
-      referencedRelation: "materiais"
+      referencedRelation: "materials"
       referencedColumns: ["id"]
     }
                   ]
-                },"materiais": {
+                },"materials": {
                   Row: {
-                    "chave": string,"comprado": boolean,"created_at": string,"descricao": string,"fornecedor": string | null,"grupo": string | null,"id": string,"obra_id": string,"origem_evento_id": string | null,"preco_unitario": number | null,"quantidade": number | null,"unidade": string | null,"updated_at": string,"valor_previsto": number | null
+                    "created_at": string,"description": string,"id": string,"match_key": string,"planned_amount": number | null,"project_id": string,"purchased": boolean,"quantity": number | null,"section": string | null,"source_event_id": string | null,"supplier": string | null,"unit": string | null,"unit_price": number | null,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "chave": string,"comprado"?: boolean,"created_at"?: string,"descricao": string,"fornecedor"?: string | null,"grupo"?: string | null,"id"?: string,"obra_id": string,"origem_evento_id"?: string | null,"preco_unitario"?: number | null,"quantidade"?: number | null,"unidade"?: string | null,"updated_at"?: string,"valor_previsto"?: number | null
+                    "created_at"?: string,"description": string,"id"?: string,"match_key": string,"planned_amount"?: number | null,"project_id": string,"purchased"?: boolean,"quantity"?: number | null,"section"?: string | null,"source_event_id"?: string | null,"supplier"?: string | null,"unit"?: string | null,"unit_price"?: number | null,"updated_at"?: string
                   }
                   Update: {
-                    "chave"?: string,"comprado"?: boolean,"created_at"?: string,"descricao"?: string,"fornecedor"?: string | null,"grupo"?: string | null,"id"?: string,"obra_id"?: string,"origem_evento_id"?: string | null,"preco_unitario"?: number | null,"quantidade"?: number | null,"unidade"?: string | null,"updated_at"?: string,"valor_previsto"?: number | null
+                    "created_at"?: string,"description"?: string,"id"?: string,"match_key"?: string,"planned_amount"?: number | null,"project_id"?: string,"purchased"?: boolean,"quantity"?: number | null,"section"?: string | null,"source_event_id"?: string | null,"supplier"?: string | null,"unit"?: string | null,"unit_price"?: number | null,"updated_at"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "materiais_obra_id_fkey"
-      columns: ["obra_id"]
+      foreignKeyName: "materials_project_id_fkey"
+      columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "obras"
+      referencedRelation: "projects"
       referencedColumns: ["id"]
     },{
-      foreignKeyName: "materiais_origem_evento_id_fkey"
-      columns: ["origem_evento_id"]
+      foreignKeyName: "materials_source_event_id_fkey"
+      columns: ["source_event_id"]
 isOneToOne: false
-      referencedRelation: "eventos_obra"
+      referencedRelation: "project_events"
       referencedColumns: ["id"]
     }
                   ]
-                },"obra_convites": {
+                },"profiles": {
                   Row: {
-                    "accepted_at": string | null,"accepted_by": string | null,"created_at": string,"created_by": string | null,"expires_at": string,"id": string,"obra_id": string,"token_hash": string
+                    "created_at": string,"email": string,"id": string,"name": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"obra_id": string,"token_hash": string
+                    "created_at"?: string,"email": string,"id": string,"name"?: string | null
                   }
                   Update: {
-                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"obra_id"?: string,"token_hash"?: string
+                    "created_at"?: string,"email"?: string,"id"?: string,"name"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"project_events": {
+                  Row: {
+                    "created_at": string,"done": boolean,"event_type": string,"extracted_data": NonNullable<Json>,"id": string,"media_type": string,"original_text": string,"part": number,"project_id": string,"sender": string,"status": string,"whatsapp_message_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"done"?: boolean,"event_type": string,"extracted_data": NonNullable<Json>,"id"?: string,"media_type": string,"original_text": string,"part"?: number,"project_id": string,"sender": string,"status"?: string,"whatsapp_message_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"done"?: boolean,"event_type"?: string,"extracted_data"?: NonNullable<Json>,"id"?: string,"media_type"?: string,"original_text"?: string,"part"?: number,"project_id"?: string,"sender"?: string,"status"?: string,"whatsapp_message_id"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "obra_convites_accepted_by_fkey"
+      foreignKeyName: "project_events_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"project_invites": {
+                  Row: {
+                    "accepted_at": string | null,"accepted_by": string | null,"created_at": string,"created_by": string | null,"expires_at": string,"id": string,"project_id": string,"token_hash": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"project_id": string,"token_hash": string
+                  }
+                  Update: {
+                    "accepted_at"?: string | null,"accepted_by"?: string | null,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"project_id"?: string,"token_hash"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "project_invites_accepted_by_fkey"
       columns: ["accepted_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
-      foreignKeyName: "obra_convites_created_by_fkey"
+      foreignKeyName: "project_invites_created_by_fkey"
       columns: ["created_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
-      foreignKeyName: "obra_convites_obra_id_fkey"
-      columns: ["obra_id"]
+      foreignKeyName: "project_invites_project_id_fkey"
+      columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "obras"
+      referencedRelation: "projects"
       referencedColumns: ["id"]
     }
                   ]
-                },"obra_membros": {
+                },"project_members": {
                   Row: {
-                    "created_at": string,"obra_id": string,"papel": string,"user_id": string
+                    "created_at": string,"project_id": string,"role": string,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"obra_id": string,"papel": string,"user_id": string
+                    "created_at"?: string,"project_id": string,"role": string,"user_id": string
                   }
                   Update: {
-                    "created_at"?: string,"obra_id"?: string,"papel"?: string,"user_id"?: string
+                    "created_at"?: string,"project_id"?: string,"role"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {
-      foreignKeyName: "obra_membros_obra_id_fkey"
-      columns: ["obra_id"]
+      foreignKeyName: "project_members_project_id_fkey"
+      columns: ["project_id"]
 isOneToOne: false
-      referencedRelation: "obras"
+      referencedRelation: "projects"
       referencedColumns: ["id"]
     },{
-      foreignKeyName: "obra_membros_user_id_fkey"
+      foreignKeyName: "project_members_user_id_fkey"
       columns: ["user_id"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
                   ]
-                },"obras": {
+                },"projects": {
                   Row: {
-                    "aprovacao_automatica": (string)[],"codigo_vinculo": string | null,"created_at": string,"created_by": string | null,"data_entrega_prevista": string | null,"data_inicio": string | null,"endereco": string | null,"id": string,"nome": string,"orcamento_previsto": number | null,"status": string,"whatsapp_group_jid": string | null
+                    "address": string | null,"auto_approve_types": (string)[],"created_at": string,"created_by": string | null,"expected_end_date": string | null,"id": string,"link_code": string | null,"name": string,"planned_budget": number | null,"start_date": string | null,"status": string,"whatsapp_group_jid": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "aprovacao_automatica"?: (string)[],"codigo_vinculo"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_entrega_prevista"?: string | null,"data_inicio"?: string | null,"endereco"?: string | null,"id"?: string,"nome": string,"orcamento_previsto"?: number | null,"status"?: string,"whatsapp_group_jid"?: string | null
+                    "address"?: string | null,"auto_approve_types"?: (string)[],"created_at"?: string,"created_by"?: string | null,"expected_end_date"?: string | null,"id"?: string,"link_code"?: string | null,"name": string,"planned_budget"?: number | null,"start_date"?: string | null,"status"?: string,"whatsapp_group_jid"?: string | null
                   }
                   Update: {
-                    "aprovacao_automatica"?: (string)[],"codigo_vinculo"?: string | null,"created_at"?: string,"created_by"?: string | null,"data_entrega_prevista"?: string | null,"data_inicio"?: string | null,"endereco"?: string | null,"id"?: string,"nome"?: string,"orcamento_previsto"?: number | null,"status"?: string,"whatsapp_group_jid"?: string | null
+                    "address"?: string | null,"auto_approve_types"?: (string)[],"created_at"?: string,"created_by"?: string | null,"expected_end_date"?: string | null,"id"?: string,"link_code"?: string | null,"name"?: string,"planned_budget"?: number | null,"start_date"?: string | null,"status"?: string,"whatsapp_group_jid"?: string | null
                   }
                   Relationships: [
                     {
-      foreignKeyName: "obras_created_by_fkey"
+      foreignKeyName: "projects_created_by_fkey"
       columns: ["created_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
-                  ]
-                },"profiles": {
-                  Row: {
-                    "created_at": string,"email": string,"id": string,"nome": string | null
-                  }
-                  ComputedFields: never
-                  Insert: {
-                    "created_at"?: string,"email": string,"id": string,"nome"?: string | null
-                  }
-                  Update: {
-                    "created_at"?: string,"email"?: string,"id"?: string,"nome"?: string | null
-                  }
-                  Relationships: [
-                    
                   ]
                 }
           }
@@ -213,38 +213,38 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "aceitar_convite":
+            "accept_invite":
 { Args: { "p_token": string }; Returns: string
                            },
-"aplicar_lista_materiais":
-{ Args: { "p_alterados": Json,"p_evento": string,"p_novos": Json,"p_remover": (string)[] }; Returns: undefined
+"apply_materials_list":
+{ Args: { "p_changed": Json,"p_event": string,"p_new": Json,"p_remove": (string)[] }; Returns: undefined
                            },
-"aprovar_gasto":
-{ Args: { "p_dados": Json,"p_evento": string,"p_itens": (string)[] }; Returns: undefined
+"approve_expense":
+{ Args: { "p_data": Json,"p_event": string,"p_material_ids": (string)[] }; Returns: undefined
                            },
-"compartilha_obra":
-{ Args: { "p_user": string }; Returns: boolean
+"expense_event_project":
+{ Args: { "p_event": string }; Returns: string
                            },
-"gasto_materiais_obra":
-{ Args: { "p_evento": string }; Returns: string
+"expense_material_valid":
+{ Args: { "p_event": string,"p_material": string }; Returns: boolean
                            },
-"gasto_material_valido":
-{ Args: { "p_evento": string,"p_material": string }; Returns: boolean
+"file_project":
+{ Args: { "p_name": string }; Returns: string
                            },
-"is_obra_member":
-{ Args: { "p_obra": string }; Returns: boolean
+"is_project_member":
+{ Args: { "p_project": string }; Returns: boolean
                            },
-"is_obra_owner":
-{ Args: { "p_obra": string }; Returns: boolean
+"is_project_owner":
+{ Args: { "p_project": string }; Returns: boolean
                            },
-"novo_codigo_vinculo":
+"new_link_code":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
-"obra_do_arquivo":
-{ Args: { "p_nome": string }; Returns: string
+"regenerate_link_code":
+{ Args: { "p_project": string }; Returns: string
                            },
-"regenerar_codigo_vinculo":
-{ Args: { "p_obra": string }; Returns: string
+"shares_project":
+{ Args: { "p_user": string }; Returns: boolean
                            }
           }
           Enums: {

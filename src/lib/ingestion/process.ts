@@ -1,74 +1,74 @@
 import "server-only";
 import { getServiceDb, type Db } from "@/lib/db/client";
-import { existsByMessageId, insertEventos, type EventoInserido } from "@/lib/db/eventos";
-import { guardarDocumento } from "@/lib/db/documentos";
-import { DocxError, docxParaTexto } from "@/lib/documentos/docx";
-import { deveGuardar } from "@/lib/documentos/guardar";
-import { listItensPendentes } from "@/lib/db/materiais";
-import { getAprovacaoAutomatica } from "@/lib/db/obras";
+import { existsByMessageId, insertEvents, type InsertedEvent } from "@/lib/db/events";
+import { storeDocument } from "@/lib/db/documents";
+import { DocxError, docxToText } from "@/lib/documents/docx";
+import { shouldStore } from "@/lib/documents/storage";
+import { listPendingItems } from "@/lib/db/materials";
+import { getAutoApproveTypes } from "@/lib/db/projects";
 import { extractEvent, type MediaInput } from "@/lib/extraction/extract";
 import { getGemini } from "@/lib/extraction/gemini";
-import { MAX_ITENS_PENDENTES, candidatosParaGasto, sugerirItensDoGasto, type ItemPendente } from "@/lib/extraction/itens-gasto";
-import { toEventosExtraidos, type EventoExtraido, type TipoEventoAcionavel, type TipoMidia } from "@/lib/extraction/schema";
-import { baseMime, isDocxMime, isPlanilhaMime } from "@/lib/materiais/arquivo";
-import { baixarGoogleSheets, extractGoogleSheetsId } from "@/lib/materiais/google-sheets";
-import { importarPlanilha } from "@/lib/materiais/importar";
-import { PlanilhaError } from "@/lib/materiais/planilha";
-import { aprovarAutomaticamente } from "./aprovacao-automatica";
+import { MAX_PENDING_ITEMS, candidatesForExpense, suggestExpenseItems, type PendingItem } from "@/lib/extraction/expense-items";
+import { toExtractedEvents, type ExtractedEvent, type ActionableEventType, type MediaType } from "@/lib/extraction/schema";
+import { baseMime, isDocxMime, isSpreadsheetMime } from "@/lib/materials/file-types";
+import { downloadGoogleSheets, extractGoogleSheetsId } from "@/lib/materials/google-sheets";
+import { importSpreadsheet } from "@/lib/materials/import";
+import { SpreadsheetError } from "@/lib/materials/spreadsheet";
+import { autoApprove } from "./auto-approval";
 
-/** Mensagem normalizada, independente da origem (webhook da Evolution API ou harness local). */
+/** Normalized message, independent of the source (Evolution API webhook or local harness). */
 export interface IncomingMessage {
-  /** Obra à qual o grupo de origem está vinculado. */
-  obraId: string;
-  /** Chave de idempotência (`whatsapp_message_id`). */
+  /** Project the source group is linked to. */
+  projectId: string;
+  /** Idempotency key (`whatsapp_message_id`). */
   messageId: string;
-  remetente: string;
-  tipoMidia: TipoMidia;
-  /** Texto da mensagem ou legenda da mídia. */
+  sender: string;
+  mediaType: MediaType;
+  /** Message text or media caption. */
   text: string | null;
-  /** Nome do arquivo de um documento, quando houver. */
+  /** File name of a document, when present. */
   fileName: string | null;
-  /** Carrega a mídia sob demanda: só é chamado depois do teste de duplicidade. */
+  /** Loads the media on demand: only called after the duplicate check. */
   loadMedia: (() => Promise<MediaInput>) | null;
 }
 
 export type IngestionResult =
   | { status: "duplicate" }
   | { status: "filtered" }
-  /** `automaticos`: tipos já aprovados pela configuração da obra (não aparecem na Triagem). */
-  | { status: "inserted"; tipos: TipoEventoAcionavel[]; automaticos: TipoEventoAcionavel[] };
+  /** `autoApproved`: types already approved by the project's settings (they don't show up in Triage). */
+  | { status: "inserted"; types: ActionableEventType[]; autoApproved: ActionableEventType[] };
 
-type PlanilhaRecebida = { bytes: Uint8Array; csv: boolean; nomeArquivo: string | null };
+type ReceivedSpreadsheet = { bytes: Uint8Array; csv: boolean; fileName: string | null };
 
-/** Planilha anexada ou link público do Google Sheets no texto; `null` se a mensagem não traz planilha. */
-async function planilhaDaMensagem(message: IncomingMessage, media: MediaInput | null): Promise<PlanilhaRecebida | null> {
-  if (media && isPlanilhaMime(media.mimeType)) {
+/** Attached spreadsheet or public Google Sheets link in the text; `null` if the message carries no spreadsheet. */
+async function spreadsheetFromMessage(message: IncomingMessage, media: MediaInput | null): Promise<ReceivedSpreadsheet | null> {
+  if (media && isSpreadsheetMime(media.mimeType)) {
     return {
       bytes: new Uint8Array(Buffer.from(media.base64, "base64")),
       csv: baseMime(media.mimeType).includes("csv"),
-      nomeArquivo: message.fileName,
+      fileName: message.fileName,
     };
   }
-  if (message.tipoMidia !== "texto") return null;
+  if (message.mediaType !== "text") return null;
   const sheetsId = extractGoogleSheetsId(message.text);
   if (sheetsId === null) return null;
-  const download = await baixarGoogleSheets(sheetsId);
-  // Planilha privada ou indisponível: a mensagem segue para a classificação normal (silêncio no grupo).
-  return download.ok ? { bytes: download.bytes, csv: false, nomeArquivo: "Google Sheets" } : null;
+  const download = await downloadGoogleSheets(sheetsId);
+  // Private or unavailable spreadsheet: the message goes on to normal classification (silence in the group).
+  return download.ok ? { bytes: download.bytes, csv: false, fileName: "Google Sheets" } : null;
 }
 
 /**
- * Pipeline core compartilhado por `/api/webhook/whatsapp` e `/api/harness/simulate`:
- * idempotência → mídia → (planilha → extrator de lista | classificador Gemini + Zod) → filtro → persistência
- * → aprovação automática (tipos escolhidos nas configurações da obra).
- * Usa a service role (não há usuário logado na ingestão).
- * Nunca responde no WhatsApp (regra de silêncio).
+ * Core pipeline shared by `/api/webhook/whatsapp` and `/api/harness/simulate`:
+ * idempotency → media → (spreadsheet → list extractor | Gemini classifier + Zod) → filter → persistence
+ * → auto-approval (types chosen in the project's settings).
+ * Uses the service role (there is no logged-in user during ingestion).
+ * Never replies on WhatsApp (silence rule).
  */
 export async function processIncomingMessage(
   message: IncomingMessage,
   now: Date = new Date(),
 ): Promise<IngestionResult> {
-  // Evita custo de mídia/Gemini em retentativas do webhook. A unicidade real é garantida pelo banco.
+  // Avoids media/Gemini cost on webhook retries. Real uniqueness is guaranteed by the database.
   const db = getServiceDb();
   if (await existsByMessageId(db, message.messageId)) {
     return { status: "duplicate" };
@@ -77,141 +77,141 @@ export async function processIncomingMessage(
   const media = message.loadMedia ? await message.loadMedia() : null;
   const caption = message.text?.trim() ?? "";
 
-  // PDF, Word e planilha ficam na aba Documentos mesmo que não gerem evento. Antes da IA:
-  // se algo falhar depois, a retentativa sobrescreve o mesmo arquivo.
-  if (media && message.tipoMidia === "documento") await guardarMidia(db, message, media);
+  // PDF, Word and spreadsheets stay in the Documents tab even if they produce no event. Before the AI:
+  // if something fails later, the retry overwrites the same file.
+  if (media && message.mediaType === "document") await storeMedia(db, message, media);
 
-  const planilha = await planilhaDaMensagem(message, media);
-  if (planilha) {
-    let importada;
+  const spreadsheet = await spreadsheetFromMessage(message, media);
+  if (spreadsheet) {
+    let imported;
     try {
-      importada = await importarPlanilha({ ...planilha, now });
+      imported = await importSpreadsheet({ ...spreadsheet, now });
     } catch (error) {
-      if (error instanceof PlanilhaError) {
-        console.warn(`[ingestão] planilha ignorada (${error.motivo}): ${error.message}`);
+      if (error instanceof SpreadsheetError) {
+        console.warn(`[ingestion] spreadsheet ignored (${error.reason}): ${error.message}`);
         return { status: "filtered" };
       }
       throw error;
     }
-    if (importada === null) return { status: "filtered" };
-    const inseridos = await insertEventos(db, {
-      obraId: message.obraId,
+    if (imported === null) return { status: "filtered" };
+    const inserted = await insertEvents(db, {
+      projectId: message.projectId,
       whatsappMessageId: message.messageId,
-      remetente: message.remetente,
-      tipoMidia: message.tipoMidia,
-      eventos: [{ tipo_evento: "lista_materiais", dados: importada.lista }],
-      textoOriginalOuTranscricao: caption === "" ? importada.resumo : `${importada.resumo}\n\n${caption}`,
+      sender: message.sender,
+      mediaType: message.mediaType,
+      events: [{ event_type: "materials_list", data: imported.list }],
+      originalText: caption === "" ? imported.summary : `${imported.summary}\n\n${caption}`,
     });
-    return concluir(db, message.obraId, inseridos);
+    return finish(db, message.projectId, inserted);
   }
 
-  // Word: o Gemini não lê .docx; o texto extraído vai ao classificador junto com a legenda.
+  // Word: Gemini doesn't read .docx; the extracted text goes to the classifier along with the caption.
   let text = message.text;
-  let mediaParaIA = media;
+  let mediaForAI = media;
   if (media && isDocxMime(media.mimeType)) {
-    let documento;
+    let document;
     try {
-      documento = docxParaTexto(new Uint8Array(Buffer.from(media.base64, "base64")));
+      document = docxToText(new Uint8Array(Buffer.from(media.base64, "base64")));
     } catch (error) {
       if (error instanceof DocxError) {
-        console.warn(`[ingestão] documento ignorado (${error.motivo}): ${error.message}`);
+        console.warn(`[ingestion] document ignored (${error.reason}): ${error.message}`);
         return { status: "filtered" };
       }
       throw error;
     }
-    const aviso = documento.cortado ? "\n[documento longo: só o início foi incluído]" : "";
-    text = [caption, `Conteúdo do documento:\n${documento.texto}${aviso}`].filter((parte) => parte !== "").join("\n\n");
-    mediaParaIA = null;
+    const notice = document.truncated ? "\n[documento longo: só o início foi incluído]" : "";
+    text = [caption, `Conteúdo do documento:\n${document.text}${notice}`].filter((part) => part !== "").join("\n\n");
+    mediaForAI = null;
   }
 
   const { ai, model } = getGemini();
-  const extraction = await extractEvent({ ai, model, text, media: mediaParaIA, now });
+  const extraction = await extractEvent({ ai, model, text, media: mediaForAI, now });
 
-  const extraidos = toEventosExtraidos(extraction);
-  if (extraidos.length === 0) {
+  const extracted = toExtractedEvents(extraction);
+  if (extracted.length === 0) {
     return { status: "filtered" };
   }
-  const eventos = await comItensSugeridos(db, message.obraId, extraidos);
-  // Foto só é guardada quando virou evento (nota, comprovante); documentos já foram guardados.
-  if (media && message.tipoMidia === "imagem") await guardarMidia(db, message, media);
+  const events = await withSuggestedItems(db, message.projectId, extracted);
+  // A photo is only stored when it became an event (invoice, receipt); documents were already stored.
+  if (media && message.mediaType === "image") await storeMedia(db, message, media);
 
-  const textoOriginalOuTranscricao =
-    message.tipoMidia === "texto"
+  const originalText =
+    message.mediaType === "text"
       ? caption
       : caption === ""
-        ? extraction.transcricao_ou_resumo
-        : `${extraction.transcricao_ou_resumo}\n\nLegenda: ${caption}`;
+        ? extraction.transcript_or_summary
+        : `${extraction.transcript_or_summary}\n\nLegenda: ${caption}`;
 
-  const inseridos = await insertEventos(db, {
-    obraId: message.obraId,
+  const inserted = await insertEvents(db, {
+    projectId: message.projectId,
     whatsappMessageId: message.messageId,
-    remetente: message.remetente,
-    tipoMidia: message.tipoMidia,
-    eventos,
-    textoOriginalOuTranscricao,
+    sender: message.sender,
+    mediaType: message.mediaType,
+    events,
+    originalText,
   });
 
-  return concluir(db, message.obraId, inseridos);
+  return finish(db, message.projectId, inserted);
 }
 
-/** Aprova o que a obra marcou como automático; o resto fica na Triagem. */
-async function concluir(db: Db, obraId: string, inseridos: readonly EventoInserido[]): Promise<IngestionResult> {
-  // Nada inserido agora: a mensagem já existia (retentativa do webhook).
-  if (inseridos.length === 0) return { status: "duplicate" };
-  const automaticos = await aprovarAutomaticamente(db, obraId, inseridos, await getAprovacaoAutomatica(db, obraId));
-  return { status: "inserted", tipos: inseridos.map(({ evento }) => evento.tipo_evento), automaticos };
+/** Approves what the project marked as automatic; the rest stays in Triage. */
+async function finish(db: Db, projectId: string, inserted: readonly InsertedEvent[]): Promise<IngestionResult> {
+  // Nothing inserted now: the message already existed (webhook retry).
+  if (inserted.length === 0) return { status: "duplicate" };
+  const autoApproved = await autoApprove(db, projectId, inserted, await getAutoApproveTypes(db, projectId));
+  return { status: "inserted", types: inserted.map(({ event }) => event.event_type), autoApproved };
 }
 
-/** Guarda o arquivo da mensagem como documento da obra, se o tipo de mídia for guardável. */
-async function guardarMidia(db: Db, message: IncomingMessage, media: MediaInput): Promise<void> {
-  if (!deveGuardar(message.tipoMidia, true)) return;
-  await guardarDocumento(
+/** Stores the message's file as a project document, if the media type is storable. */
+async function storeMedia(db: Db, message: IncomingMessage, media: MediaInput): Promise<void> {
+  if (!shouldStore(message.mediaType, true)) return;
+  await storeDocument(
     db,
     {
-      obraId: message.obraId,
+      projectId: message.projectId,
       whatsappMessageId: message.messageId,
-      remetente: message.remetente,
-      tipoMidia: message.tipoMidia,
-      nomeArquivo: message.fileName,
+      sender: message.sender,
+      mediaType: message.mediaType,
+      fileName: message.fileName,
       mimeType: media.mimeType,
       bytes: new Uint8Array(Buffer.from(media.base64, "base64")),
     },
-    { sobrescrever: true },
+    { overwrite: true },
   );
 }
 
-/** Gastos que podem ter comprado itens da lista (mão de obra e taxas não). */
-const podeTerItens = (evento: EventoExtraido) =>
-  evento.tipo_evento === "gasto" && (evento.dados.categoria === "material" || evento.dados.categoria === "outros");
+/** Expenses that may have purchased list items (labor and fees don't). */
+const mayHaveItems = (event: ExtractedEvent) =>
+  event.event_type === "expense" && (event.data.category === "material" || event.data.category === "other");
 
 /**
- * Sugere itens da lista de materiais para os gastos da mensagem. A lista só é lida
- * se houver gasto de material, e a IA só é chamada quando o filtro local acha
- * candidatos. Falha aqui não perde o gasto: ele vai à Triagem sem sugestão.
+ * Suggests materials list items for the message's expenses. The list is only read
+ * if there is a material expense, and the AI is only called when the local filter finds
+ * candidates. A failure here doesn't lose the expense: it goes to Triage without a suggestion.
  */
-async function comItensSugeridos(db: Db, obraId: string, eventos: EventoExtraido[]): Promise<EventoExtraido[]> {
-  if (!eventos.some(podeTerItens)) return eventos;
-  let pendentes: ItemPendente[];
+async function withSuggestedItems(db: Db, projectId: string, events: ExtractedEvent[]): Promise<ExtractedEvent[]> {
+  if (!events.some(mayHaveItems)) return events;
+  let pending: PendingItem[];
   try {
-    pendentes = await listItensPendentes(db, obraId, MAX_ITENS_PENDENTES);
+    pending = await listPendingItems(db, projectId, MAX_PENDING_ITEMS);
   } catch (error) {
-    console.warn("[ingestion] itens pendentes indisponíveis; gasto segue sem sugestão", error);
-    return eventos;
+    console.warn("[ingestion] pending items unavailable; expense continues without suggestion", error);
+    return events;
   }
-  if (pendentes.length === 0) return eventos;
+  if (pending.length === 0) return events;
 
   const { ai, model } = getGemini();
   return Promise.all(
-    eventos.map(async (evento) => {
-      if (evento.tipo_evento !== "gasto" || !podeTerItens(evento)) return evento;
-      const candidatos = candidatosParaGasto(evento.dados.descricao, pendentes);
-      if (candidatos.length === 0) return evento;
+    events.map(async (event) => {
+      if (event.event_type !== "expense" || !mayHaveItems(event)) return event;
+      const candidates = candidatesForExpense(event.data.description, pending);
+      if (candidates.length === 0) return event;
       try {
-        const itens = await sugerirItensDoGasto({ ai, model, gasto: evento.dados, candidatos });
-        return { ...evento, dados: { ...evento.dados, itens_sugeridos: itens } };
+        const items = await suggestExpenseItems({ ai, model, expense: event.data, candidates });
+        return { ...event, data: { ...event.data, suggested_material_ids: items } };
       } catch (error) {
-        console.warn("[ingestion] sugestão de itens falhou; gasto segue sem sugestão", error);
-        return evento;
+        console.warn("[ingestion] item suggestion failed; expense continues without suggestion", error);
+        return event;
       }
     }),
   );

@@ -11,13 +11,13 @@ Next.js 16 (App Router, Cache Components, `proxy.ts`), TypeScript strict, Tailwi
 ## Modelo de dados e acesso
 
 - Cadastro aberto com email e senha (Supabase Auth). Cada pessoa vê só as obras de que é membro.
-- `obras`: nome, endereço, orçamento previsto, datas de início e entrega, status `ativa`/`arquivada`, grupo do WhatsApp vinculado.
-- `obra_membros`: quem cria a obra é `dono`; o dono gera links de convite (uso único, 7 dias) e os convidados entram como `membro`.
-- `eventos_obra`: cada evento pertence a uma obra (`obra_id`). Tipos: pendência, gasto, diário e `lista_materiais` (proposta de lista vinda de planilha). Uma mensagem pode gerar vários eventos (ex.: áudio com um gasto e uma pendência), numerados por `parte`.
-- `materiais`: lista de materiais prevista da obra (item, unidade, quantidade, unitário, total, comprado). `gasto_materiais` liga gastos aprovados aos itens que eles compraram.
-- O isolamento é feito por **RLS no Postgres**: a interface usa a anon key com a sessão do usuário; a service role só é usada pela ingestão. Privilégios de coluna limitam o que o usuário pode alterar (ex.: só `status`, `concluido` e `dados_extraidos` em eventos; nunca o grupo vinculado).
+- `projects`: nome, endereço, orçamento previsto, datas de início e entrega, status `active`/`archived`, grupo do WhatsApp vinculado.
+- `project_members`: quem cria a obra é `owner`; o dono gera links de convite (uso único, 7 dias) e os convidados entram como `member`.
+- `project_events`: cada evento pertence a uma obra (`project_id`). Tipos: pendência, gasto, diário e `materials_list` (proposta de lista vinda de planilha). Uma mensagem pode gerar vários eventos (ex.: áudio com um gasto e uma pendência), numerados por `parte`.
+- `materials`: lista de materiais prevista da obra (item, unidade, quantidade, unitário, total, comprado). `expense_materials` liga gastos aprovados aos itens que eles compraram.
+- O isolamento é feito por **RLS no Postgres**: a interface usa a anon key com a sessão do usuário; a service role só é usada pela ingestão. Privilégios de coluna limitam o que o usuário pode alterar (ex.: só `status`, `concluido` e `extracted_data` em eventos; nunca o grupo vinculado).
 
-Migrações em `supabase/migrations/` (`001_init.sql`, `002_multi_obra.sql`, `003_materiais.sql`, `004_eventos_por_mensagem.sql`, `005_aprovacao_automatica.sql`, `006_documentos.sql`).
+Migrações em `supabase/migrations/` (`001_init.sql`, `002_multi_project.sql`, `003_materials.sql`, `004_events_per_message.sql`, `005_auto_approval.sql`, `006_documents.sql`).
 
 ## Setup local
 
@@ -87,8 +87,8 @@ Harness local ──POST /api/harness/simulate (dev)──────▶ proces
 - Documentos: PDF vai ao classificador; Word (.docx) é convertido em texto no servidor e vai ao classificador; planilhas (.xlsx, .xls, .ods, .csv) são convertidas em texto no servidor (SheetJS) e vão ao extrator de lista de materiais. Link público do Google Sheets numa mensagem também é lido. Mídias acima de 18 MB e planilhas acima de 10 MB / 2.000 linhas são recusadas.
 - Gastos: a sugestão de itens da lista é uma etapa à parte, só para gastos de material (ou "outros"). Um filtro local escolhe até 30 itens não comprados com palavras em comum com a descrição; só havendo candidatos há uma chamada curta ao Gemini (~150 tokens). A classificação não leva a lista.
 - Custo: cada chamada registra no log do servidor os tokens de entrada, saída e raciocínio (`[gemini] …`). A data e a hora ficam no fim da instrução, para o início fixo poder vir do cache do Gemini.
-- Documentos: PDF, Word e planilhas recebidos são guardados sempre; fotos só quando geram evento (nota, comprovante); áudio e texto nunca. Ficam no bucket privado `documentos` (`<obra>/<mensagem>.<ext>`, sobrescrito na retentativa) com registro em `documentos`, ligado aos eventos pela mensagem. Arquivos importados no app também. Leitura por link temporário de 60 s, só para membros da obra.
-- Aprovação automática (`obras.aprovacao_automatica`, por tipo, só o dono altera): logo depois do INSERT, os eventos desses tipos são aprovados como no botão Aprovar, com os dados da IA. Gasto liga os itens sugeridos; lista aplica todas as mudanças (comprados e ligados a gasto nunca saem). Se a aprovação falhar, o evento fica na Triagem. Vale também para listas importadas no app.
+- Documentos: PDF, Word e planilhas recebidos são guardados sempre; fotos só quando geram evento (nota, comprovante); áudio e texto nunca. Ficam no bucket privado `documents` (`<project>/<message>.<ext>`, sobrescrito na retentativa) com registro em `documents`, ligado aos eventos pela mensagem. Arquivos importados no app também. Leitura por link temporário de 60 s, só para membros da obra.
+- Aprovação automática (`projects.auto_approve_types`, por tipo, só o dono altera): logo depois do INSERT, os eventos desses tipos são aprovados como no botão Aprovar, com os dados da IA. Gasto liga os itens sugeridos; lista aplica todas as mudanças (comprados e ligados a gasto nunca saem). Se a aprovação falhar, o evento fica na Triagem. Vale também para listas importadas no app.
 
 ## Vincular o grupo de uma obra
 
@@ -110,7 +110,7 @@ Na instância, configure o webhook com:
 
 ## Harness local
 
-Só responde com `NODE_ENV=development` (em produção devolve 404). Usa exatamente o mesmo pipeline do webhook, a partir do `processIncomingMessage`. `obraId` é obrigatório (copie da URL `/obras/<obraId>`).
+Só responde com `NODE_ENV=development` (em produção devolve 404). Usa exatamente o mesmo pipeline do webhook, a partir do `processIncomingMessage`. `projectId` é obrigatório (copie da URL `/obras/<projectId>`).
 
 ```bash
 OBRA=<obraId>
@@ -128,15 +128,15 @@ curl -F "obraId=$OBRA" -F 'text=Falta o rejunte do banheiro' -F 'messageId=teste
 ## Interface
 
 - `/obras` Lista das obras com pendências a revisar, travas abertas, gasto contra orçamento e aviso de grupo não vinculado. Arquivadas ficam recolhidas.
-- `/obras/[obraId]` Triagem: eventos em `pendente_revisao`, mais recentes primeiro, com edição dos campos extraídos antes de aprovar ou descartar.
-- `/obras/[obraId]/gargalos` Pendências aprovadas. Itens que travam outra etapa ficam no topo, depois por prazo. Checkbox marca como concluído.
-- `/obras/[obraId]/materiais` Lista de materiais: previsto, comprados X de Y, pago nos itens ligados, filtro a comprar/comprados, importação por arquivo ou link do Google Sheets.
+- `/obras/[projectId]` Triagem: eventos em `pending_review`, mais recentes primeiro, com edição dos campos extraídos antes de aprovar ou descartar.
+- `/obras/[projectId]/gargalos` Pendências aprovadas. Itens que travam outra etapa ficam no topo, depois por prazo. Checkbox marca como concluído.
+- `/obras/[projectId]/materiais` Lista de materiais: previsto, comprados X de Y, pago nos itens ligados, filtro a comprar/comprados, importação por arquivo ou link do Google Sheets.
 - Triagem de lista: mostra o que muda em relação à lista atual (novos, mudaram, saem, sem mudança); cada mudança pode ser desmarcada. Itens comprados ou ligados a gastos nunca saem da lista.
 - Triagem de gasto: itens da lista sugeridos pela IA; o revisor remove ou liga outros. Ao aprovar, os itens viram comprados.
-- `/obras/[obraId]/diario` Diário aprovado, por dia, com ambiente, avanço e equipe.
-- `/obras/[obraId]/financeiro` Totais (geral, material, mão de obra), consumo do orçamento e gastos aprovados por dia.
-- `/obras/[obraId]/documentos` Notas, comprovantes e documentos da obra, com o que cada um gerou (gasto, pendência, lista). Filtro notas e comprovantes / outros. Triagem e Financeiro têm link para o arquivo.
-- `/obras/[obraId]/configuracoes` Dados da obra, vínculo do grupo, aprovação automática por tipo, pessoas com acesso e convites, arquivar/reativar.
+- `/obras/[projectId]/diario` Diário aprovado, por dia, com ambiente, avanço e equipe.
+- `/obras/[projectId]/financeiro` Totais (geral, material, mão de obra), consumo do orçamento e gastos aprovados por dia.
+- `/obras/[projectId]/documentos` Notas, comprovantes e documentos da obra, com o que cada um gerou (gasto, pendência, lista). Filtro notas e comprovantes / outros. Triagem e Financeiro têm link para o arquivo.
+- `/obras/[projectId]/configuracoes` Dados da obra, vínculo do grupo, aprovação automática por tipo, pessoas com acesso e convites, arquivar/reativar.
 - O seletor no topo troca de obra; `/` abre a última obra visitada.
 
 ## Segurança

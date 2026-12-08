@@ -1,6 +1,6 @@
 import { ImageResponse } from "next/og";
 
-/** Ícone do app (mesmo desenho de `src/app/icon.svg`) renderizado em PNG. */
+/** App icon (same drawing as `src/app/icon.svg`) rendered as PNG. */
 export function renderAppIcon(size: number, { padded }: { padded: boolean }): ImageResponse {
   const inner = padded ? Math.round(size * 0.8) : size;
   return new ImageResponse(

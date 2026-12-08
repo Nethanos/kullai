@@ -16,47 +16,47 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-type Segmento = "" | "/gargalos" | "/materiais" | "/financeiro" | "/diario" | "/documentos" | "/configuracoes";
+type Segment = "" | "/gargalos" | "/materiais" | "/financeiro" | "/diario" | "/documentos" | "/configuracoes";
 
 /**
- * Abas da barra. `seCouber`: só aparecem com espaço (a partir de 480 px, quando
- * "Documentos" cabe inteiro); em tela estreita ficam na folha "Mais".
+ * Bar tabs. `ifRoom`: only shown when there is space (from 480 px, when
+ * "Documentos" fits whole); on narrow screens they live in the "Mais" sheet.
  */
-const ABAS: ReadonlyArray<{ segment: Segmento; label: string; icon: LucideIcon; seCouber: boolean }> = [
-  { segment: "", label: "Triagem", icon: Inbox, seCouber: false },
-  { segment: "/gargalos", label: "Gargalos", icon: TriangleExclamationPoint, seCouber: false },
-  { segment: "/diario", label: "Diário", icon: NotebookPen, seCouber: true },
-  { segment: "/materiais", label: "Materiais", icon: ClipboardList, seCouber: false },
-  { segment: "/financeiro", label: "Financeiro", icon: Wallet, seCouber: false },
-  { segment: "/documentos", label: "Documentos", icon: FolderOpen, seCouber: true },
+const TABS: ReadonlyArray<{ segment: Segment; label: string; icon: LucideIcon; ifRoom: boolean }> = [
+  { segment: "", label: "Triagem", icon: Inbox, ifRoom: false },
+  { segment: "/gargalos", label: "Gargalos", icon: TriangleExclamationPoint, ifRoom: false },
+  { segment: "/diario", label: "Diário", icon: NotebookPen, ifRoom: true },
+  { segment: "/materiais", label: "Materiais", icon: ClipboardList, ifRoom: false },
+  { segment: "/financeiro", label: "Financeiro", icon: Wallet, ifRoom: false },
+  { segment: "/documentos", label: "Documentos", icon: FolderOpen, ifRoom: true },
 ];
 
-/** Folha "Mais" (só em tela estreita). Configurações também fica na engrenagem do topo. */
-const MAIS: ReadonlyArray<{ segment: Segmento; label: string; descricao: string; icon: LucideIcon }> = [
-  { segment: "/diario", label: "Diário", descricao: "Avanço da obra por dia", icon: NotebookPen },
-  { segment: "/documentos", label: "Documentos", descricao: "Notas, comprovantes e arquivos", icon: FolderOpen },
-  { segment: "/configuracoes", label: "Configurações", descricao: "Grupo, aprovação automática e acesso", icon: Settings },
+/** "Mais" sheet (narrow screens only). Settings is also behind the gear at the top. */
+const MORE: ReadonlyArray<{ segment: Segment; label: string; description: string; icon: LucideIcon }> = [
+  { segment: "/diario", label: "Diário", description: "Avanço da obra por dia", icon: NotebookPen },
+  { segment: "/documentos", label: "Documentos", description: "Notas, comprovantes e arquivos", icon: FolderOpen },
+  { segment: "/configuracoes", label: "Configurações", description: "Grupo, aprovação automática e acesso", icon: Settings },
 ];
 
 const itemClass = "relative flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors";
 
-function Marcador({ ativo }: { ativo: boolean }) {
-  return <span aria-hidden className={`absolute inset-x-5 top-0 h-[3px] rounded-b ${ativo ? "bg-grafite" : "bg-transparent"}`} />;
+function Indicator({ active }: { active: boolean }) {
+  return <span aria-hidden className={`absolute inset-x-5 top-0 h-[3px] rounded-b ${active ? "bg-grafite" : "bg-transparent"}`} />;
 }
 
-/** Abas da obra aberta. A obra vem da URL (`/obras/[obraId]/...`). */
-export function BottomNav({ obraId }: { obraId: string }) {
+/** Tabs of the open project. The project comes from the URL (`/obras/[projectId]/...`). */
+export function BottomNav({ projectId }: { projectId: string }) {
   const pathname = usePathname();
-  const base = `/obras/${obraId}`;
-  const folha = useRef<HTMLDialogElement>(null);
-  const [aberta, setAberta] = useState(false);
+  const base = `/obras/${projectId}`;
+  const sheet = useRef<HTMLDialogElement>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
-  const ativo = (segment: Segmento) => (segment === "" ? pathname === base : pathname.startsWith(`${base}${segment}`));
-  const maisAtivo = MAIS.some(({ segment }) => ativo(segment));
+  const isActive = (segment: Segment) => (segment === "" ? pathname === base : pathname.startsWith(`${base}${segment}`));
+  const moreActive = MORE.some(({ segment }) => isActive(segment));
 
-  // Fecha a folha ao trocar de página (link tocado ou voltar do navegador).
+  // Close the sheet on page change (tapped link or browser back).
   useEffect(() => {
-    folha.current?.close();
+    sheet.current?.close();
   }, [pathname]);
 
   return (
@@ -66,17 +66,17 @@ export function BottomNav({ obraId }: { obraId: string }) {
         className="fixed inset-x-0 bottom-0 z-20 border-t border-linha bg-papel/95 pb-[env(safe-area-inset-bottom)] backdrop-blur"
       >
         <ul className="mx-auto grid max-w-md grid-cols-5 min-[480px]:max-w-lg min-[480px]:grid-cols-6">
-          {ABAS.map(({ segment, label, icon: Icon, seCouber }) => {
-            const atual = ativo(segment);
+          {TABS.map(({ segment, label, icon: Icon, ifRoom }) => {
+            const current = isActive(segment);
             return (
-              <li key={label} className={seCouber ? "hidden min-[480px]:block" : undefined}>
+              <li key={label} className={ifRoom ? "hidden min-[480px]:block" : undefined}>
                 <Link
                   href={`${base}${segment}`}
-                  aria-current={atual ? "page" : undefined}
-                  className={`${itemClass} ${atual ? "text-grafite" : "text-lapis hover:text-grafite"}`}
+                  aria-current={current ? "page" : undefined}
+                  className={`${itemClass} ${current ? "text-grafite" : "text-lapis hover:text-grafite"}`}
                 >
-                  <Marcador ativo={atual} />
-                  <Icon className="size-5" strokeWidth={atual ? 2.4 : 1.8} aria-hidden />
+                  <Indicator active={current} />
+                  <Icon className="size-5" strokeWidth={current ? 2.4 : 1.8} aria-hidden />
                   {label}
                 </Link>
               </li>
@@ -86,15 +86,15 @@ export function BottomNav({ obraId }: { obraId: string }) {
             <button
               type="button"
               aria-haspopup="dialog"
-              aria-expanded={aberta}
+              aria-expanded={sheetOpen}
               onClick={() => {
-                folha.current?.showModal();
-                setAberta(true);
+                sheet.current?.showModal();
+                setSheetOpen(true);
               }}
-              className={`${itemClass} w-full ${maisAtivo ? "text-grafite" : "text-lapis hover:text-grafite"}`}
+              className={`${itemClass} w-full ${moreActive ? "text-grafite" : "text-lapis hover:text-grafite"}`}
             >
-              <Marcador ativo={maisAtivo} />
-              <Ellipsis className="size-5" strokeWidth={maisAtivo ? 2.4 : 1.8} aria-hidden />
+              <Indicator active={moreActive} />
+              <Ellipsis className="size-5" strokeWidth={moreActive ? 2.4 : 1.8} aria-hidden />
               Mais
             </button>
           </li>
@@ -102,10 +102,10 @@ export function BottomNav({ obraId }: { obraId: string }) {
       </nav>
 
       <dialog
-        ref={folha}
+        ref={sheet}
         aria-label="Mais seções da obra"
-        onClose={() => setAberta(false)}
-        // Toque no fundo escurecido fecha (o clique cai no próprio <dialog>, fora do conteúdo).
+        onClose={() => setSheetOpen(false)}
+        // Tapping the dimmed backdrop closes it (the click lands on the <dialog> itself, outside the content).
         onClick={(event) => {
           if (event.target === event.currentTarget) event.currentTarget.close();
         }}
@@ -116,7 +116,7 @@ export function BottomNav({ obraId }: { obraId: string }) {
             <p className="font-semibold">Mais</p>
             <button
               type="button"
-              onClick={() => folha.current?.close()}
+              onClick={() => sheet.current?.close()}
               aria-label="Fechar"
               className="-mr-2 rounded-md p-2 text-lapis hover:bg-concreto hover:text-grafite"
             >
@@ -124,20 +124,20 @@ export function BottomNav({ obraId }: { obraId: string }) {
             </button>
           </div>
           <ul className="px-2">
-            {MAIS.map(({ segment, label, descricao, icon: Icon }) => {
-              const atual = ativo(segment);
+            {MORE.map(({ segment, label, description, icon: Icon }) => {
+              const current = isActive(segment);
               return (
                 <li key={label}>
                   <Link
                     href={`${base}${segment}`}
-                    aria-current={atual ? "page" : undefined}
-                    onClick={() => folha.current?.close()}
-                    className={`flex items-center gap-3 rounded-lg px-3 py-3 hover:bg-concreto ${atual ? "bg-concreto" : ""}`}
+                    aria-current={current ? "page" : undefined}
+                    onClick={() => sheet.current?.close()}
+                    className={`flex items-center gap-3 rounded-lg px-3 py-3 hover:bg-concreto ${current ? "bg-concreto" : ""}`}
                   >
                     <Icon className="size-5 shrink-0 text-lapis" aria-hidden />
                     <span className="min-w-0">
                       <span className="block font-medium">{label}</span>
-                      <span className="block text-sm text-lapis">{descricao}</span>
+                      <span className="block text-sm text-lapis">{description}</span>
                     </span>
                   </Link>
                 </li>

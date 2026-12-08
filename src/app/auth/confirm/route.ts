@@ -6,8 +6,8 @@ import { getUserDb } from "@/lib/supabase/server";
 const EmailOtpTypeSchema = z.enum(["signup", "invite", "magiclink", "recovery", "email_change", "email"]);
 
 /**
- * Destino dos links enviados por email (confirmação de cadastro e recuperação de senha).
- * Aceita o fluxo PKCE (`?code=`) e o fluxo por `token_hash` (templates customizados).
+ * Destination of links sent by email (sign-up confirmation and password recovery).
+ * Accepts the PKCE flow (`?code=`) and the `token_hash` flow (custom templates).
  */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;

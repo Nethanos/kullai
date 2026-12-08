@@ -4,16 +4,16 @@ import { getSupabaseEnv } from "@/env";
 
 const PUBLIC_PATHS = ["/login", "/cadastro", "/recuperar-senha", "/auth/"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const OBRA_ATUAL_COOKIE = "obra_atual";
+export const CURRENT_PROJECT_COOKIE = "current_project";
 
 function isPublic(pathname: string): boolean {
   return PUBLIC_PATHS.some((path) => (path.endsWith("/") ? pathname.startsWith(path) : pathname === path));
 }
 
 /**
- * Renova a sessão do Supabase Auth a cada requisição, exige login fora das rotas
- * públicas e lembra a última obra aberta (cookie `obra_atual`) para redirecionar `/`.
- * Webhook, harness e assets ficam fora do matcher.
+ * Refreshes the Supabase Auth session on every request, requires login outside public
+ * routes and remembers the last opened project (cookie `current_project`) to redirect `/`.
+ * Webhook, harness and assets are left out of the matcher.
  */
 export async function proxy(request: NextRequest) {
   const env = getSupabaseEnv();
@@ -30,7 +30,7 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  // getClaims valida o JWT (e renova a sessão quando expirada).
+  // getClaims validates the JWT (and refreshes the session when expired).
   const { data } = await supabase.auth.getClaims();
   const authenticated = typeof data?.claims.sub === "string";
   const { pathname, search } = request.nextUrl;
@@ -41,9 +41,14 @@ export async function proxy(request: NextRequest) {
     return redirect;
   };
 
+  // Signed out, `/` is the landing page; signed in, it redirects to the last project (below).
+  if (!authenticated && pathname === "/") {
+    return response;
+  }
+
   if (!authenticated && !isPublic(pathname)) {
     const next = encodeURIComponent(`${pathname}${search}`);
-    return redirectTo(pathname === "/" ? "/login" : `/login?next=${next}`);
+    return redirectTo(`/login?next=${next}`);
   }
 
   if (authenticated && (pathname === "/login" || pathname === "/cadastro")) {
@@ -51,13 +56,13 @@ export async function proxy(request: NextRequest) {
   }
 
   if (pathname === "/") {
-    const ultimaObra = request.cookies.get(OBRA_ATUAL_COOKIE)?.value;
-    return redirectTo(ultimaObra && UUID.test(ultimaObra) ? `/obras/${ultimaObra}` : "/obras");
+    const lastProject = request.cookies.get(CURRENT_PROJECT_COOKIE)?.value;
+    return redirectTo(lastProject && UUID.test(lastProject) ? `/obras/${lastProject}` : "/obras");
   }
 
-  const obraMatch = /^\/obras\/([^/]+)/.exec(pathname);
-  if (obraMatch?.[1] && UUID.test(obraMatch[1])) {
-    response.cookies.set(OBRA_ATUAL_COOKIE, obraMatch[1], {
+  const projectMatch = /^\/obras\/([^/]+)/.exec(pathname);
+  if (projectMatch?.[1] && UUID.test(projectMatch[1])) {
+    response.cookies.set(CURRENT_PROJECT_COOKIE, projectMatch[1], {
       path: "/",
       sameSite: "lax",
       httpOnly: true,

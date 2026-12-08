@@ -8,12 +8,12 @@ import type { Db } from "@/lib/db/client";
 import type { Database } from "@/lib/db/database.types";
 
 /**
- * Cliente Supabase com a sessão do usuário (anon key + cookies).
- * Todo acesso a dados da interface passa por aqui: o isolamento entre clientes é feito por RLS.
+ * Supabase client with the user's session (anon key + cookies).
+ * All UI data access goes through here: isolation between customers is enforced by RLS.
  */
 export async function getUserDb(): Promise<Db> {
   const cookieStore = await cookies();
-  // O cliente lê o relógio (expiração do JWT): sinaliza IO para não entrar no prerender.
+  // The client reads the clock (JWT expiration): signal IO so it is not prerendered.
   await io();
   const env = getSupabaseEnv();
   return createServerClient<Database>(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, {
@@ -23,7 +23,7 @@ export async function getUserDb(): Promise<Db> {
         try {
           for (const { name, value, options } of cookiesToSet) cookieStore.set(name, value, options);
         } catch {
-          // Server Components não podem gravar cookies; o proxy renova a sessão a cada requisição.
+          // Server Components cannot write cookies; the proxy refreshes the session on every request.
         }
       },
     },
@@ -35,7 +35,7 @@ export interface SessionUser {
   email: string;
 }
 
-/** Usuário autenticado (JWT verificado) ou redirect para o login. */
+/** Authenticated user (verified JWT) or redirect to login. */
 export async function requireUser(): Promise<{ db: Db; user: SessionUser }> {
   const db = await getUserDb();
   const { data, error } = await db.auth.getClaims();

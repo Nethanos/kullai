@@ -1,19 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getServiceDb } from "@/lib/db/client";
-import { obraExists } from "@/lib/db/obras";
-import type { TipoMidia } from "@/lib/extraction/schema";
+import { projectExists } from "@/lib/db/projects";
+import type { MediaType } from "@/lib/extraction/schema";
 import { processIncomingMessage } from "@/lib/ingestion/process";
-import { tipoDocumento } from "@/lib/materiais/arquivo";
+import { documentKind } from "@/lib/materials/file-types";
 
 export const maxDuration = 60;
 
-function tipoArquivo(file: File): { tipoMidia: Exclude<TipoMidia, "texto">; mimeType: string } | null {
+function fileMedia(file: File): { mediaType: Exclude<MediaType, "text">; mimeType: string } | null {
   const base = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
-  if (base.startsWith("audio/")) return { tipoMidia: "audio", mimeType: file.type };
-  if (base.startsWith("image/")) return { tipoMidia: "imagem", mimeType: file.type };
-  const documento = tipoDocumento(file.type, file.name);
-  return documento ? { tipoMidia: "documento", mimeType: documento.mimeType } : null;
+  if (base.startsWith("audio/")) return { mediaType: "audio", mimeType: file.type };
+  if (base.startsWith("image/")) return { mediaType: "image", mimeType: file.type };
+  const document = documentKind(file.type, file.name);
+  return document ? { mediaType: "document", mimeType: document.mimeType } : null;
 }
 
 function formString(form: FormData, key: string): string | null {
@@ -24,11 +24,11 @@ function formString(form: FormData, key: string): string | null {
 }
 
 /**
- * Harness local: executa o mesmo pipeline do webhook (`processIncomingMessage`)
- * sem depender da Evolution API. Disponível apenas com NODE_ENV=development.
+ * Local harness: runs the same pipeline as the webhook (`processIncomingMessage`)
+ * without depending on the Evolution API. Only available with NODE_ENV=development.
  *
- * FormData: `obraId` (obrigatório), `text` (opcional), `file` (opcional: áudio, imagem, PDF ou planilha),
- * `remetente` (opcional), `messageId` (opcional; reutilize para testar idempotência).
+ * FormData: `projectId` (required), `text` (optional), `file` (optional: audio, image, PDF or spreadsheet),
+ * `sender` (optional), `messageId` (optional; reuse it to test idempotency).
  */
 export async function POST(request: Request) {
   if (process.env.NODE_ENV !== "development") {
@@ -42,13 +42,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Envie multipart/form-data ou x-www-form-urlencoded" }, { status: 400 });
   }
 
-  const obraId = formString(form, "obraId");
-  if (obraId === null || !(await obraExists(getServiceDb(), obraId).catch(() => false))) {
-    return NextResponse.json({ error: "Informe 'obraId' de uma obra existente" }, { status: 400 });
+  const projectId = formString(form, "projectId");
+  if (projectId === null || !(await projectExists(getServiceDb(), projectId).catch(() => false))) {
+    return NextResponse.json({ error: "Informe 'projectId' de uma obra existente" }, { status: 400 });
   }
 
   const text = formString(form, "text");
-  const remetente = formString(form, "remetente") ?? "Harness local";
+  const sender = formString(form, "sender") ?? "Harness local";
   const messageId = formString(form, "messageId") ?? `harness-${randomUUID()}`;
   const fileEntry = form.get("file");
   const file = fileEntry instanceof File && fileEntry.size > 0 ? fileEntry : null;
@@ -57,34 +57,34 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Informe 'text' e/ou 'file'" }, { status: 400 });
   }
 
-  const arquivo = file ? tipoArquivo(file) : null;
-  if (file && arquivo === null) {
+  const media = file ? fileMedia(file) : null;
+  if (file && media === null) {
     return NextResponse.json(
       { error: `Arquivo não suportado: '${file.type || file.name}' (use áudio, imagem, PDF, Word ou planilha)` },
       { status: 400 },
     );
   }
-  const tipoMidia: TipoMidia = arquivo?.tipoMidia ?? "texto";
+  const mediaType: MediaType = media?.mediaType ?? "text";
 
   try {
     const result = await processIncomingMessage({
-      obraId,
+      projectId,
       messageId,
-      remetente,
-      tipoMidia,
+      sender,
+      mediaType,
       text,
       fileName: file?.name ?? null,
       loadMedia:
-        file && arquivo
+        file && media
           ? async () => ({
               base64: Buffer.from(await file.arrayBuffer()).toString("base64"),
-              mimeType: arquivo.mimeType,
+              mimeType: media.mimeType,
             })
           : null,
     });
     return NextResponse.json({ messageId, ...result });
   } catch (error) {
-    console.error("[harness/simulate] falha", error);
+    console.error("[harness/simulate] failed", error);
     const message = error instanceof Error ? error.message : String(error);
     return NextResponse.json({ messageId, status: "error", error: message }, { status: 500 });
   }

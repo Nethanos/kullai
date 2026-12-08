@@ -1,18 +1,18 @@
-CREATE TABLE IF NOT EXISTS eventos_obra (
+CREATE TABLE IF NOT EXISTS project_events (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
   created_at TIMESTAMPTZ DEFAULT now() NOT NULL,
   whatsapp_message_id TEXT UNIQUE NOT NULL,
-  remetente TEXT NOT NULL,
-  tipo_midia TEXT NOT NULL CHECK (tipo_midia IN ('texto', 'audio', 'imagem', 'documento')),
-  tipo_evento TEXT NOT NULL CHECK (tipo_evento IN ('pendencia', 'gasto', 'diario', 'ignorar')),
-  status TEXT DEFAULT 'pendente_revisao' NOT NULL CHECK (status IN ('pendente_revisao', 'aprovado', 'descartado')),
-  concluido BOOLEAN DEFAULT false NOT NULL,
-  dados_extraidos JSONB NOT NULL,
-  texto_original_ou_transcricao TEXT NOT NULL
+  sender TEXT NOT NULL,
+  media_type TEXT NOT NULL CHECK (media_type IN ('text', 'audio', 'image', 'document')),
+  event_type TEXT NOT NULL CHECK (event_type IN ('task', 'expense', 'daily_log', 'ignore')),
+  status TEXT DEFAULT 'pending_review' NOT NULL CHECK (status IN ('pending_review', 'approved', 'discarded')),
+  done BOOLEAN DEFAULT false NOT NULL,
+  extracted_data JSONB NOT NULL,
+  original_text TEXT NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_eventos_obra_status ON eventos_obra(status);
-CREATE INDEX IF NOT EXISTS idx_eventos_obra_tipo ON eventos_obra(tipo_evento);
+CREATE INDEX IF NOT EXISTS idx_project_events_status ON project_events(status);
+CREATE INDEX IF NOT EXISTS idx_project_events_type ON project_events(event_type);
 
--- Acesso exclusivo via service role (servidor). Sem policies: anon/authenticated não leem nem escrevem.
-ALTER TABLE eventos_obra ENABLE ROW LEVEL SECURITY;
+-- Access only via service role (server). No policies: anon/authenticated neither read nor write.
+ALTER TABLE project_events ENABLE ROW LEVEL SECURITY;

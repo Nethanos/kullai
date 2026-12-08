@@ -4,11 +4,11 @@ import { Suspense } from "react";
 import { AuthForm } from "@/components/auth/auth-form";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { safeNextPath } from "@/lib/redirect";
-import { cadastroAction } from "../actions";
+import { signUpAction } from "../actions";
 
 export const metadata: Metadata = { title: "Criar conta" };
 
-export default function CadastroPage({ searchParams }: PageProps<"/cadastro">) {
+export default function SignUpPage({ searchParams }: PageProps<"/cadastro">) {
   return (
     <AuthShell
       title="Criar conta"
@@ -23,21 +23,21 @@ export default function CadastroPage({ searchParams }: PageProps<"/cadastro">) {
       }
     >
       <Suspense>
-        <CadastroForm searchParams={searchParams} />
+        <SignUpFormContent searchParams={searchParams} />
       </Suspense>
     </AuthShell>
   );
 }
 
-async function CadastroForm({ searchParams }: Pick<PageProps<"/cadastro">, "searchParams">) {
+async function SignUpFormContent({ searchParams }: Pick<PageProps<"/cadastro">, "searchParams">) {
   const params = await searchParams;
   return (
     <AuthForm
-      action={cadastroAction}
+      action={signUpAction}
       next={safeNextPath(params.next, "/obras")}
       submitLabel="Criar conta"
       fields={[
-        { name: "nome", label: "Seu nome", type: "text", autoComplete: "name" },
+        { name: "name", label: "Seu nome", type: "text", autoComplete: "name" },
         { name: "email", label: "Email", type: "email", autoComplete: "email" },
         { name: "password", label: "Senha (mín. 8 caracteres)", type: "password", autoComplete: "new-password", minLength: 8 },
       ]}

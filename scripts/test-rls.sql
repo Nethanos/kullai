@@ -1,9 +1,9 @@
--- Testes de isolamento multi-cliente (RLS + privilégios de coluna + RPCs).
+-- Multi-client isolation tests (RLS + column privileges + RPCs).
 --
---   npm run test:rls            (banco local do `supabase start`)
+--   npm run test:rls            (local database from `supabase start`)
 --
--- Roda tudo dentro de uma transação e faz ROLLBACK no final: não deixa dados.
--- Cada asserção que falha aborta com "FALHOU: ...".
+-- Runs everything inside a transaction and ROLLBACKs at the end: leaves no data behind.
+-- Each failing assertion aborts with "FAILED: ...".
 
 \set ON_ERROR_STOP 1
 \set QUIET 1
@@ -14,7 +14,7 @@ BEGIN;
 -- Helpers
 -- ---------------------------------------------------------------------------
 
-CREATE FUNCTION pg_temp.como(p_user uuid) RETURNS void LANGUAGE plpgsql AS $$
+CREATE FUNCTION pg_temp.as_user(p_user uuid) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
   EXECUTE 'SET LOCAL ROLE authenticated';
@@ -22,12 +22,12 @@ END $$;
 
 CREATE FUNCTION pg_temp.ok(cond boolean, msg text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
-  IF cond IS NOT TRUE THEN RAISE EXCEPTION 'FALHOU: %', msg; END IF;
+  IF cond IS NOT TRUE THEN RAISE EXCEPTION 'FAILED: %', msg; END IF;
   RAISE NOTICE 'ok: %', msg;
 END $$;
 
--- Executa SQL como o usuário atual e retorna true se for bloqueado (erro de permissão/RLS).
-CREATE FUNCTION pg_temp.bloqueado(p_sql text) RETURNS boolean LANGUAGE plpgsql AS $$
+-- Runs SQL as the current user and returns true if it is blocked (permission/RLS error).
+CREATE FUNCTION pg_temp.blocked(p_sql text) RETURNS boolean LANGUAGE plpgsql AS $$
 BEGIN
   EXECUTE p_sql;
   RETURN false;
@@ -35,340 +35,340 @@ EXCEPTION WHEN insufficient_privilege OR check_violation OR raise_exception THEN
   RETURN true;
 END $$;
 
-GRANT EXECUTE ON FUNCTION pg_temp.ok(boolean, text), pg_temp.bloqueado(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION pg_temp.ok(boolean, text), pg_temp.blocked(text) TO authenticated;
 
 -- ---------------------------------------------------------------------------
--- Dados: A (dono da obra A), B (dono da obra B), C (convidado de A)
+-- Data: A (owner of project A), B (owner of project B), C (invited to A)
 -- ---------------------------------------------------------------------------
 
 INSERT INTO auth.users (id, email) VALUES
-  ('aaaaaaaa-0000-4000-8000-000000000001', 'a@teste.local'),
-  ('bbbbbbbb-0000-4000-8000-000000000002', 'b@teste.local'),
-  ('cccccccc-0000-4000-8000-000000000003', 'c@teste.local');
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'a@test.local'),
+  ('bbbbbbbb-0000-4000-8000-000000000002', 'b@test.local'),
+  ('cccccccc-0000-4000-8000-000000000003', 'c@test.local');
 
-SELECT pg_temp.ok((SELECT count(*) FROM public.profiles WHERE email IN ('a@teste.local', 'b@teste.local', 'c@teste.local')) = 3, 'trigger cria profiles');
+SELECT pg_temp.ok((SELECT count(*) FROM public.profiles WHERE email IN ('a@test.local', 'b@test.local', 'c@test.local')) = 3, 'trigger creates profiles');
 
--- A cria obra pela API (como authenticated)
-SELECT pg_temp.como('aaaaaaaa-0000-4000-8000-000000000001');
-INSERT INTO public.obras (nome, orcamento_previsto) VALUES ('Obra A', 100000);
-SELECT pg_temp.ok((SELECT count(*) FROM public.obras) = 1, 'A vê a própria obra');
+-- A creates a project through the API (as authenticated)
+SELECT pg_temp.as_user('aaaaaaaa-0000-4000-8000-000000000001');
+INSERT INTO public.projects (name, planned_budget) VALUES ('Project A', 100000);
+SELECT pg_temp.ok((SELECT count(*) FROM public.projects) = 1, 'A sees own project');
 SELECT pg_temp.ok(
-  (SELECT papel FROM public.obra_membros WHERE user_id = 'aaaaaaaa-0000-4000-8000-000000000001') = 'dono',
-  'trigger torna o criador dono'
+  (SELECT role FROM public.project_members WHERE user_id = 'aaaaaaaa-0000-4000-8000-000000000001') = 'owner',
+  'trigger makes the creator owner'
 );
-SELECT pg_temp.ok((SELECT codigo_vinculo FROM public.obras) ~ '^OBRA-[A-HJ-NP-Z2-9]{6}$', 'obra nasce com código de vínculo');
+SELECT pg_temp.ok((SELECT link_code FROM public.projects) ~ '^OBRA-[A-HJ-NP-Z2-9]{6}$', 'project is created with a link code');
 SELECT pg_temp.ok(
-  pg_temp.bloqueado($q$INSERT INTO public.obras (nome, whatsapp_group_jid) VALUES ('X', 'grupo@g.us')$q$),
-  'cliente não define whatsapp_group_jid ao criar'
-);
-SELECT pg_temp.ok(
-  pg_temp.bloqueado($q$UPDATE public.obras SET whatsapp_group_jid = 'grupo-alheio@g.us'$q$),
-  'dono não altera whatsapp_group_jid direto (só via código no grupo)'
+  pg_temp.blocked($q$INSERT INTO public.projects (name, whatsapp_group_jid) VALUES ('X', 'group@g.us')$q$),
+  'client cannot set whatsapp_group_jid on create'
 );
 SELECT pg_temp.ok(
-  pg_temp.bloqueado($q$INSERT INTO public.obras (nome, created_by) VALUES ('X', 'bbbbbbbb-0000-4000-8000-000000000002')$q$),
-  'não cria obra em nome de outro usuário'
+  pg_temp.blocked($q$UPDATE public.projects SET whatsapp_group_jid = 'someone-elses-group@g.us'$q$),
+  'owner cannot change whatsapp_group_jid directly (only via code in the group)'
 );
-SELECT pg_temp.ok((SELECT aprovacao_automatica FROM public.obras) = '{}', 'obra nasce sem aprovação automática');
-UPDATE public.obras SET aprovacao_automatica = '{gasto,diario}';
-SELECT pg_temp.ok((SELECT aprovacao_automatica FROM public.obras) = '{gasto,diario}', 'dono liga aprovação automática');
 SELECT pg_temp.ok(
-  pg_temp.bloqueado($q$UPDATE public.obras SET aprovacao_automatica = '{ignorar}'$q$),
-  'aprovação automática só aceita tipos conhecidos'
+  pg_temp.blocked($q$INSERT INTO public.projects (name, created_by) VALUES ('X', 'bbbbbbbb-0000-4000-8000-000000000002')$q$),
+  'cannot create a project on behalf of another user'
 );
-UPDATE public.obras SET aprovacao_automatica = '{}';
+SELECT pg_temp.ok((SELECT auto_approve_types FROM public.projects) = '{}', 'project is created without auto-approval');
+UPDATE public.projects SET auto_approve_types = '{expense,daily_log}';
+SELECT pg_temp.ok((SELECT auto_approve_types FROM public.projects) = '{expense,daily_log}', 'owner enables auto-approval');
+SELECT pg_temp.ok(
+  pg_temp.blocked($q$UPDATE public.projects SET auto_approve_types = '{ignore}'$q$),
+  'auto-approval only accepts known types'
+);
+UPDATE public.projects SET auto_approve_types = '{}';
 RESET ROLE;
 
--- B cria a própria obra
-SELECT pg_temp.como('bbbbbbbb-0000-4000-8000-000000000002');
-INSERT INTO public.obras (nome) VALUES ('Obra B');
+-- B creates their own project
+SELECT pg_temp.as_user('bbbbbbbb-0000-4000-8000-000000000002');
+INSERT INTO public.projects (name) VALUES ('Project B');
 RESET ROLE;
 
--- Ids das obras para os testes (lidos como superuser).
-CREATE TEMP TABLE t_obras AS
-  SELECT id, nome FROM public.obras
+-- Project ids for the tests (read as superuser).
+CREATE TEMP TABLE t_projects AS
+  SELECT id, name FROM public.projects
   WHERE created_by IN ('aaaaaaaa-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002');
-GRANT SELECT ON t_obras TO authenticated;
+GRANT SELECT ON t_projects TO authenticated;
 
--- Ingestão (service role / superuser): um evento em cada obra
-INSERT INTO public.eventos_obra (obra_id, whatsapp_message_id, remetente, tipo_midia, tipo_evento, dados_extraidos, texto_original_ou_transcricao)
-SELECT id, 'msg-' || nome, 'Fulano', 'texto', 'gasto',
-       '{"descricao":"Cimento","valor_total":100,"categoria":"material","fornecedor_ou_recebedor":null,"data_pagamento":null}', 'x'
-FROM t_obras;
+-- Ingestion (service role / superuser): one event in each project
+INSERT INTO public.project_events (project_id, whatsapp_message_id, sender, media_type, event_type, extracted_data, original_text)
+SELECT id, 'msg-' || name, 'Someone', 'text', 'expense',
+       '{"description":"Cement","total_amount":100,"category":"material","payee":null,"paid_on":null}', 'x'
+FROM t_projects;
 
--- Uma mensagem com dois assuntos vira duas partes; a retentativa (mesma mensagem e parte) não duplica.
-INSERT INTO public.eventos_obra (obra_id, whatsapp_message_id, parte, remetente, tipo_midia, tipo_evento, dados_extraidos, texto_original_ou_transcricao)
-SELECT id, 'msg-duas-partes', p, 'Fulano', 'audio', 'diario', '{"ambiente":"Sala","avanco_realizado":"x","equipe_presente":null}', 'x'
-FROM t_obras, generate_series(0, 1) AS p WHERE nome = 'Obra A';
-INSERT INTO public.eventos_obra (obra_id, whatsapp_message_id, parte, remetente, tipo_midia, tipo_evento, dados_extraidos, texto_original_ou_transcricao)
-SELECT id, 'msg-duas-partes', p, 'Fulano', 'audio', 'diario', '{"ambiente":"Sala","avanco_realizado":"x","equipe_presente":null}', 'x'
-FROM t_obras, generate_series(0, 1) AS p WHERE nome = 'Obra A'
-ON CONFLICT (whatsapp_message_id, parte) DO NOTHING;
+-- A message with two subjects becomes two parts; the retry (same message and part) does not duplicate.
+INSERT INTO public.project_events (project_id, whatsapp_message_id, part, sender, media_type, event_type, extracted_data, original_text)
+SELECT id, 'msg-two-parts', p, 'Someone', 'audio', 'daily_log', '{"area":"Living room","progress":"x","crew":null}', 'x'
+FROM t_projects, generate_series(0, 1) AS p WHERE name = 'Project A';
+INSERT INTO public.project_events (project_id, whatsapp_message_id, part, sender, media_type, event_type, extracted_data, original_text)
+SELECT id, 'msg-two-parts', p, 'Someone', 'audio', 'daily_log', '{"area":"Living room","progress":"x","crew":null}', 'x'
+FROM t_projects, generate_series(0, 1) AS p WHERE name = 'Project A'
+ON CONFLICT (whatsapp_message_id, part) DO NOTHING;
 SELECT pg_temp.ok(
-  (SELECT count(*) FROM public.eventos_obra WHERE whatsapp_message_id = 'msg-duas-partes') = 2,
-  'mensagem com dois assuntos: duas partes, sem duplicar na retentativa'
+  (SELECT count(*) FROM public.project_events WHERE whatsapp_message_id = 'msg-two-parts') = 2,
+  'message with two subjects: two parts, no duplicates on retry'
 );
-DELETE FROM public.eventos_obra WHERE whatsapp_message_id = 'msg-duas-partes';
+DELETE FROM public.project_events WHERE whatsapp_message_id = 'msg-two-parts';
 
 -- ---------------------------------------------------------------------------
--- Isolamento entre clientes
+-- Isolation between clients
 -- ---------------------------------------------------------------------------
 
-SELECT pg_temp.como('aaaaaaaa-0000-4000-8000-000000000001');
-SELECT pg_temp.ok((SELECT count(*) FROM public.obras) = 1, 'A não vê a obra de B');
-SELECT pg_temp.ok((SELECT count(*) FROM public.eventos_obra) = 1, 'A vê só eventos da própria obra');
-SELECT pg_temp.ok((SELECT count(*) FROM public.profiles) = 1, 'A não vê perfis de quem não compartilha obra');
-UPDATE public.eventos_obra SET status = 'aprovado' WHERE obra_id = (SELECT id FROM t_obras WHERE nome = 'Obra B');
-UPDATE public.obras SET nome = 'invadida' WHERE id = (SELECT id FROM t_obras WHERE nome = 'Obra B');
+SELECT pg_temp.as_user('aaaaaaaa-0000-4000-8000-000000000001');
+SELECT pg_temp.ok((SELECT count(*) FROM public.projects) = 1, 'A does not see B''s project');
+SELECT pg_temp.ok((SELECT count(*) FROM public.project_events) = 1, 'A sees only own project''s events');
+SELECT pg_temp.ok((SELECT count(*) FROM public.profiles) = 1, 'A does not see profiles of users without a shared project');
+UPDATE public.project_events SET status = 'approved' WHERE project_id = (SELECT id FROM t_projects WHERE name = 'Project B');
+UPDATE public.projects SET name = 'hijacked' WHERE id = (SELECT id FROM t_projects WHERE name = 'Project B');
 RESET ROLE;
-SELECT pg_temp.ok((SELECT status FROM public.eventos_obra WHERE whatsapp_message_id = 'msg-Obra B') = 'pendente_revisao', 'A não altera evento de B');
-SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.obras WHERE nome = 'Obra B'), 'A não altera obra de B');
+SELECT pg_temp.ok((SELECT status FROM public.project_events WHERE whatsapp_message_id = 'msg-Project B') = 'pending_review', 'A cannot change B''s event');
+SELECT pg_temp.ok(EXISTS (SELECT 1 FROM public.projects WHERE name = 'Project B'), 'A cannot change B''s project');
 
-SELECT pg_temp.como('aaaaaaaa-0000-4000-8000-000000000001');
+SELECT pg_temp.as_user('aaaaaaaa-0000-4000-8000-000000000001');
 SELECT pg_temp.ok(
-  pg_temp.bloqueado($q$INSERT INTO public.eventos_obra (obra_id, whatsapp_message_id, remetente, tipo_midia, tipo_evento, dados_extraidos, texto_original_ou_transcricao)
-    SELECT id, 'forjado', 'x', 'texto', 'diario', '{}', 'x' FROM public.obras LIMIT 1$q$),
-  'usuário não insere eventos (só a ingestão)'
+  pg_temp.blocked($q$INSERT INTO public.project_events (project_id, whatsapp_message_id, sender, media_type, event_type, extracted_data, original_text)
+    SELECT id, 'forged', 'x', 'text', 'daily_log', '{}', 'x' FROM public.projects LIMIT 1$q$),
+  'user cannot insert events (ingestion only)'
 );
 SELECT pg_temp.ok(
-  pg_temp.bloqueado($q$UPDATE public.eventos_obra SET obra_id = obra_id, remetente = 'forjado'$q$),
-  'usuário só altera status/concluido/dados_extraidos'
+  pg_temp.blocked($q$UPDATE public.project_events SET project_id = project_id, sender = 'forged'$q$),
+  'user can only change status/done/extracted_data'
 );
-UPDATE public.eventos_obra SET status = 'aprovado';
-SELECT pg_temp.ok((SELECT status FROM public.eventos_obra) = 'aprovado', 'membro aprova evento da própria obra');
+UPDATE public.project_events SET status = 'approved';
+SELECT pg_temp.ok((SELECT status FROM public.project_events) = 'approved', 'member approves own project''s event');
 SELECT pg_temp.ok(
-  pg_temp.bloqueado(format('SELECT public.regenerar_codigo_vinculo(%L)', (SELECT id FROM t_obras WHERE nome = 'Obra B'))),
-  'A não regenera código da obra de B'
+  pg_temp.blocked(format('SELECT public.regenerate_link_code(%L)', (SELECT id FROM t_projects WHERE name = 'Project B'))),
+  'A cannot regenerate the code of B''s project'
 );
 SELECT pg_temp.ok(
-  public.regenerar_codigo_vinculo((SELECT id FROM t_obras WHERE nome = 'Obra A')) ~ '^OBRA-',
-  'dono regenera código da própria obra'
+  public.regenerate_link_code((SELECT id FROM t_projects WHERE name = 'Project A')) ~ '^OBRA-',
+  'owner regenerates own project''s code'
 );
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
--- Convites
+-- Invites
 -- ---------------------------------------------------------------------------
 
-SELECT pg_temp.como('aaaaaaaa-0000-4000-8000-000000000001');
-INSERT INTO public.obra_convites (obra_id, token_hash)
-  SELECT id, encode(sha256(convert_to('token-valido', 'UTF8')), 'hex') FROM public.obras WHERE nome = 'Obra A';
+SELECT pg_temp.as_user('aaaaaaaa-0000-4000-8000-000000000001');
+INSERT INTO public.project_invites (project_id, token_hash)
+  SELECT id, encode(sha256(convert_to('token-valid', 'UTF8')), 'hex') FROM public.projects WHERE name = 'Project A';
 RESET ROLE;
-INSERT INTO public.obra_convites (obra_id, token_hash, expires_at, created_by)
-  SELECT id, encode(sha256(convert_to('token-expirado', 'UTF8')), 'hex'), now() - interval '1 day', 'aaaaaaaa-0000-4000-8000-000000000001'
-  FROM public.obras WHERE nome = 'Obra A';
+INSERT INTO public.project_invites (project_id, token_hash, expires_at, created_by)
+  SELECT id, encode(sha256(convert_to('token-expired', 'UTF8')), 'hex'), now() - interval '1 day', 'aaaaaaaa-0000-4000-8000-000000000001'
+  FROM public.projects WHERE name = 'Project A';
 
-SELECT pg_temp.como('bbbbbbbb-0000-4000-8000-000000000002');
-SELECT pg_temp.ok((SELECT count(*) FROM public.obra_convites) = 0, 'B não vê convites da obra de A');
-INSERT INTO public.obra_convites (obra_id, token_hash) SELECT id, repeat('b', 64) FROM public.obras;
-SELECT pg_temp.ok((SELECT count(*) FROM public.obra_convites) = 1, 'B cria convite da própria obra');
+SELECT pg_temp.as_user('bbbbbbbb-0000-4000-8000-000000000002');
+SELECT pg_temp.ok((SELECT count(*) FROM public.project_invites) = 0, 'B does not see invites for A''s project');
+INSERT INTO public.project_invites (project_id, token_hash) SELECT id, repeat('b', 64) FROM public.projects;
+SELECT pg_temp.ok((SELECT count(*) FROM public.project_invites) = 1, 'B creates an invite for own project');
 SELECT pg_temp.ok(
-  pg_temp.bloqueado(format(
-    $q$INSERT INTO public.obra_convites (obra_id, token_hash) VALUES (%L, repeat('c', 64))$q$,
-    (SELECT id FROM t_obras WHERE nome = 'Obra A')
+  pg_temp.blocked(format(
+    $q$INSERT INTO public.project_invites (project_id, token_hash) VALUES (%L, repeat('c', 64))$q$,
+    (SELECT id FROM t_projects WHERE name = 'Project A')
   )),
-  'B não cria convite para a obra de A'
+  'B cannot create an invite for A''s project'
 );
 RESET ROLE;
 
-SELECT pg_temp.como('cccccccc-0000-4000-8000-000000000003');
-SELECT pg_temp.ok(pg_temp.bloqueado($q$SELECT public.aceitar_convite('token-expirado')$q$), 'convite expirado é recusado');
-SELECT pg_temp.ok(pg_temp.bloqueado($q$SELECT public.aceitar_convite('token-inexistente')$q$), 'convite inválido é recusado');
-SELECT pg_temp.ok((SELECT count(*) FROM public.obras) = 0, 'C não vê obras antes de aceitar');
-SELECT public.aceitar_convite('token-valido');
-SELECT pg_temp.ok((SELECT count(*) FROM public.obras WHERE nome = 'Obra A') = 1, 'C vê a obra de A depois de aceitar');
-SELECT pg_temp.ok((SELECT count(*) FROM public.eventos_obra) = 1, 'C vê eventos da obra de A');
-SELECT pg_temp.ok((SELECT count(*) FROM public.profiles) = 2, 'C vê perfil do dono (obra em comum)');
-UPDATE public.obras SET nome = 'editada por membro';
-UPDATE public.obras SET aprovacao_automatica = '{lista_materiais}';
+SELECT pg_temp.as_user('cccccccc-0000-4000-8000-000000000003');
+SELECT pg_temp.ok(pg_temp.blocked($q$SELECT public.accept_invite('token-expired')$q$), 'expired invite is rejected');
+SELECT pg_temp.ok(pg_temp.blocked($q$SELECT public.accept_invite('token-nonexistent')$q$), 'invalid invite is rejected');
+SELECT pg_temp.ok((SELECT count(*) FROM public.projects) = 0, 'C sees no projects before accepting');
+SELECT public.accept_invite('token-valid');
+SELECT pg_temp.ok((SELECT count(*) FROM public.projects WHERE name = 'Project A') = 1, 'C sees A''s project after accepting');
+SELECT pg_temp.ok((SELECT count(*) FROM public.project_events) = 1, 'C sees events of A''s project');
+SELECT pg_temp.ok((SELECT count(*) FROM public.profiles) = 2, 'C sees the owner''s profile (shared project)');
+UPDATE public.projects SET name = 'edited by member';
+UPDATE public.projects SET auto_approve_types = '{materials_list}';
 SELECT pg_temp.ok(
-  (SELECT aprovacao_automatica FROM public.obras WHERE nome = 'Obra A') = '{}',
-  'membro não liga aprovação automática'
+  (SELECT auto_approve_types FROM public.projects WHERE name = 'Project A') = '{}',
+  'member cannot enable auto-approval'
 );
-SELECT pg_temp.ok((SELECT count(*) FROM public.obras WHERE nome = 'editada por membro') = 0, 'membro não edita dados da obra');
-DELETE FROM public.obra_membros WHERE papel = 'dono';
-SELECT pg_temp.ok((SELECT count(*) FROM public.obra_membros WHERE papel = 'dono') = 1, 'membro não remove o dono');
+SELECT pg_temp.ok((SELECT count(*) FROM public.projects WHERE name = 'edited by member') = 0, 'member cannot edit project data');
+DELETE FROM public.project_members WHERE role = 'owner';
+SELECT pg_temp.ok((SELECT count(*) FROM public.project_members WHERE role = 'owner') = 1, 'member cannot remove the owner');
 RESET ROLE;
 
-SELECT pg_temp.como('bbbbbbbb-0000-4000-8000-000000000002');
-SELECT pg_temp.ok(pg_temp.bloqueado($q$SELECT public.aceitar_convite('token-valido')$q$), 'convite de uso único não serve para outra pessoa');
+SELECT pg_temp.as_user('bbbbbbbb-0000-4000-8000-000000000002');
+SELECT pg_temp.ok(pg_temp.blocked($q$SELECT public.accept_invite('token-valid')$q$), 'single-use invite does not work for another person');
 RESET ROLE;
 
--- Dono remove o convidado
-SELECT pg_temp.como('aaaaaaaa-0000-4000-8000-000000000001');
-DELETE FROM public.obra_membros WHERE user_id = 'cccccccc-0000-4000-8000-000000000003';
+-- Owner removes the invitee
+SELECT pg_temp.as_user('aaaaaaaa-0000-4000-8000-000000000001');
+DELETE FROM public.project_members WHERE user_id = 'cccccccc-0000-4000-8000-000000000003';
 RESET ROLE;
-SELECT pg_temp.como('cccccccc-0000-4000-8000-000000000003');
-SELECT pg_temp.ok((SELECT count(*) FROM public.obras) = 0, 'C perde acesso ao ser removido');
+SELECT pg_temp.as_user('cccccccc-0000-4000-8000-000000000003');
+SELECT pg_temp.ok((SELECT count(*) FROM public.projects) = 0, 'C loses access when removed');
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
--- Lista de materiais
+-- Materials list
 -- ---------------------------------------------------------------------------
 
--- Proposta de lista criada pelo app (upload) e gasto pendente vindo da ingestão.
--- Mesmo formato do `insertEventos`: status e parte explícitos, ON CONFLICT DO NOTHING.
-SELECT pg_temp.como('aaaaaaaa-0000-4000-8000-000000000001');
-INSERT INTO public.eventos_obra (obra_id, whatsapp_message_id, parte, remetente, tipo_midia, tipo_evento, status, dados_extraidos, texto_original_ou_transcricao)
-  SELECT id, 'app:lista-1', 0, 'A', 'documento', 'lista_materiais', 'pendente_revisao', '{"titulo":"x","itens":[]}', 'x' FROM t_obras WHERE nome = 'Obra A'
-  ON CONFLICT (whatsapp_message_id, parte) DO NOTHING;
-SELECT pg_temp.ok((SELECT count(*) FROM public.eventos_obra WHERE whatsapp_message_id = 'app:lista-1') = 1, 'membro importa lista pelo app');
+-- List proposal created by the app (upload) and a pending expense from ingestion.
+-- Same shape as `insertEvents`: explicit status and part, ON CONFLICT DO NOTHING.
+SELECT pg_temp.as_user('aaaaaaaa-0000-4000-8000-000000000001');
+INSERT INTO public.project_events (project_id, whatsapp_message_id, part, sender, media_type, event_type, status, extracted_data, original_text)
+  SELECT id, 'app:list-1', 0, 'A', 'document', 'materials_list', 'pending_review', '{"title":"x","items":[]}', 'x' FROM t_projects WHERE name = 'Project A'
+  ON CONFLICT (whatsapp_message_id, part) DO NOTHING;
+SELECT pg_temp.ok((SELECT count(*) FROM public.project_events WHERE whatsapp_message_id = 'app:list-1') = 1, 'member imports a list through the app');
 SELECT pg_temp.ok(
-  pg_temp.bloqueado(format(
-    $q$INSERT INTO public.eventos_obra (obra_id, whatsapp_message_id, remetente, tipo_midia, tipo_evento, status, dados_extraidos, texto_original_ou_transcricao)
-       VALUES (%L, 'app:lista-aprovada', 'A', 'documento', 'lista_materiais', 'aprovado', '{}', 'x')$q$,
-    (SELECT id FROM t_obras WHERE nome = 'Obra A')
+  pg_temp.blocked(format(
+    $q$INSERT INTO public.project_events (project_id, whatsapp_message_id, sender, media_type, event_type, status, extracted_data, original_text)
+       VALUES (%L, 'app:list-approved', 'A', 'document', 'materials_list', 'approved', '{}', 'x')$q$,
+    (SELECT id FROM t_projects WHERE name = 'Project A')
   )),
-  'app não cria lista já aprovada'
+  'app cannot create an already-approved list'
 );
 SELECT pg_temp.ok(
-  pg_temp.bloqueado(format(
-    $q$INSERT INTO public.eventos_obra (obra_id, whatsapp_message_id, remetente, tipo_midia, tipo_evento, dados_extraidos, texto_original_ou_transcricao)
-       VALUES (%L, '3EB0FAKE', 'A', 'documento', 'lista_materiais', '{}', 'x')$q$,
-    (SELECT id FROM t_obras WHERE nome = 'Obra A')
+  pg_temp.blocked(format(
+    $q$INSERT INTO public.project_events (project_id, whatsapp_message_id, sender, media_type, event_type, extracted_data, original_text)
+       VALUES (%L, '3EB0FAKE', 'A', 'document', 'materials_list', '{}', 'x')$q$,
+    (SELECT id FROM t_projects WHERE name = 'Project A')
   )),
-  'app não usa id de mensagem do WhatsApp'
+  'app cannot use a WhatsApp message id'
 );
 SELECT pg_temp.ok(
-  pg_temp.bloqueado(format(
-    $q$INSERT INTO public.eventos_obra (obra_id, whatsapp_message_id, remetente, tipo_midia, tipo_evento, dados_extraidos, texto_original_ou_transcricao)
-       VALUES (%L, 'app:gasto', 'A', 'texto', 'gasto', '{}', 'x')$q$,
-    (SELECT id FROM t_obras WHERE nome = 'Obra A')
+  pg_temp.blocked(format(
+    $q$INSERT INTO public.project_events (project_id, whatsapp_message_id, sender, media_type, event_type, extracted_data, original_text)
+       VALUES (%L, 'app:expense', 'A', 'text', 'expense', '{}', 'x')$q$,
+    (SELECT id FROM t_projects WHERE name = 'Project A')
   )),
-  'app não cria gasto direto'
+  'app cannot create an expense directly'
 );
 SELECT pg_temp.ok(
-  pg_temp.bloqueado(format(
-    $q$INSERT INTO public.eventos_obra (obra_id, whatsapp_message_id, remetente, tipo_midia, tipo_evento, dados_extraidos, texto_original_ou_transcricao)
-       VALUES (%L, 'app:lista-b', 'A', 'documento', 'lista_materiais', '{}', 'x')$q$,
-    (SELECT id FROM t_obras WHERE nome = 'Obra B')
+  pg_temp.blocked(format(
+    $q$INSERT INTO public.project_events (project_id, whatsapp_message_id, sender, media_type, event_type, extracted_data, original_text)
+       VALUES (%L, 'app:list-b', 'A', 'document', 'materials_list', '{}', 'x')$q$,
+    (SELECT id FROM t_projects WHERE name = 'Project B')
   )),
-  'não importa lista em obra alheia'
+  'cannot import a list into someone else''s project'
 );
 
-SELECT public.aplicar_lista_materiais(
-  (SELECT id FROM public.eventos_obra WHERE whatsapp_message_id = 'app:lista-1'),
-  '[{"chave":"|cimento|sc","grupo":null,"descricao":"Cimento","unidade":"sc","quantidade":10,"preco_unitario":30,"valor_previsto":300,"fornecedor":null},
-    {"chave":"|areia|m³","grupo":null,"descricao":"Areia","unidade":"m³","quantidade":2,"preco_unitario":150,"valor_previsto":300,"fornecedor":null}]',
+SELECT public.apply_materials_list(
+  (SELECT id FROM public.project_events WHERE whatsapp_message_id = 'app:list-1'),
+  '[{"match_key":"|cement|bag","section":null,"description":"Cement","unit":"bag","quantity":10,"unit_price":30,"planned_amount":300,"supplier":null},
+    {"match_key":"|sand|m³","section":null,"description":"Sand","unit":"m³","quantity":2,"unit_price":150,"planned_amount":300,"supplier":null}]',
   '[]',
   '{}'
 );
-SELECT pg_temp.ok((SELECT count(*) FROM public.materiais) = 2, 'aplicar lista cria itens');
+SELECT pg_temp.ok((SELECT count(*) FROM public.materials) = 2, 'applying a list creates items');
 SELECT pg_temp.ok(
-  (SELECT status FROM public.eventos_obra WHERE whatsapp_message_id = 'app:lista-1') = 'aprovado',
-  'aplicar lista aprova a proposta'
+  (SELECT status FROM public.project_events WHERE whatsapp_message_id = 'app:list-1') = 'approved',
+  'applying a list approves the proposal'
 );
 SELECT pg_temp.ok(
-  pg_temp.bloqueado(format('SELECT public.aplicar_lista_materiais(%L, ''[]'', ''[]'', ''{}'')',
-    (SELECT id FROM public.eventos_obra WHERE whatsapp_message_id = 'app:lista-1'))),
-  'proposta não é aplicada duas vezes'
+  pg_temp.blocked(format('SELECT public.apply_materials_list(%L, ''[]'', ''[]'', ''{}'')',
+    (SELECT id FROM public.project_events WHERE whatsapp_message_id = 'app:list-1'))),
+  'proposal is not applied twice'
 );
 RESET ROLE;
 
-CREATE TEMP TABLE t_mat AS SELECT id, descricao, obra_id FROM public.materiais;
+CREATE TEMP TABLE t_mat AS SELECT id, description, project_id FROM public.materials;
 GRANT SELECT ON t_mat TO authenticated;
-INSERT INTO public.eventos_obra (obra_id, whatsapp_message_id, remetente, tipo_midia, tipo_evento, dados_extraidos, texto_original_ou_transcricao)
-SELECT id, 'gasto-' || nome, 'Fulano', 'texto', 'gasto',
-       '{"descricao":"Cimento","valor_total":290,"categoria":"material","fornecedor_ou_recebedor":null,"data_pagamento":null}', 'x'
-FROM t_obras;
+INSERT INTO public.project_events (project_id, whatsapp_message_id, sender, media_type, event_type, extracted_data, original_text)
+SELECT id, 'expense-' || name, 'Someone', 'text', 'expense',
+       '{"description":"Cement","total_amount":290,"category":"material","payee":null,"paid_on":null}', 'x'
+FROM t_projects;
 
-SELECT pg_temp.como('bbbbbbbb-0000-4000-8000-000000000002');
-SELECT pg_temp.ok((SELECT count(*) FROM public.materiais) = 0, 'B não vê materiais da obra de A');
-UPDATE public.materiais SET comprado = true;
+SELECT pg_temp.as_user('bbbbbbbb-0000-4000-8000-000000000002');
+SELECT pg_temp.ok((SELECT count(*) FROM public.materials) = 0, 'B does not see materials of A''s project');
+UPDATE public.materials SET purchased = true;
 SELECT pg_temp.ok(
-  pg_temp.bloqueado(format(
-    $q$INSERT INTO public.materiais (obra_id, chave, descricao) VALUES (%L, 'x', 'Invasor')$q$,
-    (SELECT id FROM t_obras WHERE nome = 'Obra A')
+  pg_temp.blocked(format(
+    $q$INSERT INTO public.materials (project_id, match_key, description) VALUES (%L, 'x', 'Intruder')$q$,
+    (SELECT id FROM t_projects WHERE name = 'Project A')
   )),
-  'B não cria material na obra de A'
+  'B cannot create a material in A''s project'
 );
 SELECT pg_temp.ok(
-  pg_temp.bloqueado(format(
-    'INSERT INTO public.gasto_materiais (evento_id, material_id) VALUES (%L, %L)',
-    (SELECT id FROM public.eventos_obra WHERE whatsapp_message_id = 'gasto-Obra B'),
-    (SELECT id FROM t_mat WHERE descricao = 'Cimento')
+  pg_temp.blocked(format(
+    'INSERT INTO public.expense_materials (event_id, material_id) VALUES (%L, %L)',
+    (SELECT id FROM public.project_events WHERE whatsapp_message_id = 'expense-Project B'),
+    (SELECT id FROM t_mat WHERE description = 'Cement')
   )),
-  'gasto de uma obra não liga item de outra'
+  'an expense from one project cannot link an item from another'
 );
 RESET ROLE;
-SELECT pg_temp.ok((SELECT count(*) FROM public.materiais WHERE comprado AND obra_id IN (SELECT id FROM t_obras)) = 0, 'B não marca item de A como comprado');
+SELECT pg_temp.ok((SELECT count(*) FROM public.materials WHERE purchased AND project_id IN (SELECT id FROM t_projects)) = 0, 'B cannot mark A''s item as purchased');
 
-SELECT pg_temp.como('aaaaaaaa-0000-4000-8000-000000000001');
-SELECT public.aprovar_gasto(
-  (SELECT id FROM public.eventos_obra WHERE whatsapp_message_id = 'gasto-Obra A'),
-  '{"descricao":"Cimento","valor_total":290,"categoria":"material","fornecedor_ou_recebedor":null,"data_pagamento":null,"itens_sugeridos":[]}',
-  ARRAY[(SELECT id FROM t_mat WHERE descricao = 'Cimento')]
+SELECT pg_temp.as_user('aaaaaaaa-0000-4000-8000-000000000001');
+SELECT public.approve_expense(
+  (SELECT id FROM public.project_events WHERE whatsapp_message_id = 'expense-Project A'),
+  '{"description":"Cement","total_amount":290,"category":"material","payee":null,"paid_on":null,"suggested_material_ids":[]}',
+  ARRAY[(SELECT id FROM t_mat WHERE description = 'Cement')]
 );
-SELECT pg_temp.ok((SELECT count(*) FROM public.gasto_materiais) = 1, 'aprovar gasto liga o item');
-SELECT pg_temp.ok((SELECT comprado FROM public.materiais WHERE descricao = 'Cimento'), 'item ligado vira comprado');
+SELECT pg_temp.ok((SELECT count(*) FROM public.expense_materials) = 1, 'approving an expense links the item');
+SELECT pg_temp.ok((SELECT purchased FROM public.materials WHERE description = 'Cement'), 'linked item becomes purchased');
 SELECT pg_temp.ok(
-  pg_temp.bloqueado(format('SELECT public.aprovar_gasto(%L, ''{}'', ''{}'')',
-    (SELECT id FROM public.eventos_obra WHERE whatsapp_message_id = 'gasto-Obra B'))),
-  'A não aprova gasto da obra de B'
+  pg_temp.blocked(format('SELECT public.approve_expense(%L, ''{}'', ''{}'')',
+    (SELECT id FROM public.project_events WHERE whatsapp_message_id = 'expense-Project B'))),
+  'A cannot approve an expense from B''s project'
 );
 
-INSERT INTO public.eventos_obra (obra_id, whatsapp_message_id, remetente, tipo_midia, tipo_evento, dados_extraidos, texto_original_ou_transcricao)
-  SELECT id, 'app:lista-2', 'A', 'documento', 'lista_materiais', '{"titulo":"x","itens":[]}', 'x' FROM t_obras WHERE nome = 'Obra A';
-SELECT public.aplicar_lista_materiais(
-  (SELECT id FROM public.eventos_obra WHERE whatsapp_message_id = 'app:lista-2'),
+INSERT INTO public.project_events (project_id, whatsapp_message_id, sender, media_type, event_type, extracted_data, original_text)
+  SELECT id, 'app:list-2', 'A', 'document', 'materials_list', '{"title":"x","items":[]}', 'x' FROM t_projects WHERE name = 'Project A';
+SELECT public.apply_materials_list(
+  (SELECT id FROM public.project_events WHERE whatsapp_message_id = 'app:list-2'),
   '[]', '[]', (SELECT array_agg(id) FROM t_mat)
 );
 SELECT pg_temp.ok(
-  (SELECT array_agg(descricao) FROM public.materiais) = ARRAY['Cimento'],
-  'nova versão remove pendente e preserva comprado'
+  (SELECT array_agg(description) FROM public.materials) = ARRAY['Cement'],
+  'new version removes pending items and keeps purchased ones'
 );
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
--- Documentos (tabela + bucket privado)
+-- Documents (table + private bucket)
 -- ---------------------------------------------------------------------------
 
--- Ingestão (service role / superuser): um documento e o arquivo em cada obra.
-INSERT INTO public.documentos (obra_id, whatsapp_message_id, remetente, tipo_midia, nome_arquivo, mime_type, tamanho_bytes, storage_path)
-SELECT id, 'doc-' || nome, 'Fulano', 'documento', 'nf.pdf', 'application/pdf', 1000, id || '/doc.pdf' FROM t_obras;
-INSERT INTO storage.objects (bucket_id, name) SELECT 'documentos', id || '/doc.pdf' FROM t_obras;
+-- Ingestion (service role / superuser): one document and its file in each project.
+INSERT INTO public.documents (project_id, whatsapp_message_id, sender, media_type, file_name, mime_type, size_bytes, storage_path)
+SELECT id, 'doc-' || name, 'Someone', 'document', 'invoice.pdf', 'application/pdf', 1000, id || '/doc.pdf' FROM t_projects;
+INSERT INTO storage.objects (bucket_id, name) SELECT 'documents', id || '/doc.pdf' FROM t_projects;
 SELECT pg_temp.ok(
-  pg_temp.bloqueado($q$INSERT INTO public.documentos (obra_id, whatsapp_message_id, remetente, tipo_midia, mime_type, tamanho_bytes, storage_path)
-    SELECT id, 'doc-x', 'F', 'documento', 'application/pdf', 1, (SELECT id FROM t_obras WHERE nome = 'Obra B') || '/x.pdf' FROM t_obras WHERE nome = 'Obra A'$q$),
-  'documento não aponta para arquivo de outra obra'
+  pg_temp.blocked($q$INSERT INTO public.documents (project_id, whatsapp_message_id, sender, media_type, mime_type, size_bytes, storage_path)
+    SELECT id, 'doc-x', 'F', 'document', 'application/pdf', 1, (SELECT id FROM t_projects WHERE name = 'Project B') || '/x.pdf' FROM t_projects WHERE name = 'Project A'$q$),
+  'document cannot point to a file of another project'
 );
 
-SELECT pg_temp.como('aaaaaaaa-0000-4000-8000-000000000001');
-SELECT pg_temp.ok((SELECT count(*) FROM public.documentos) = 1, 'A vê só os documentos da própria obra');
-SELECT pg_temp.ok((SELECT count(*) FROM storage.objects WHERE bucket_id = 'documentos') = 1, 'A vê só os arquivos da própria obra');
+SELECT pg_temp.as_user('aaaaaaaa-0000-4000-8000-000000000001');
+SELECT pg_temp.ok((SELECT count(*) FROM public.documents) = 1, 'A sees only own project''s documents');
+SELECT pg_temp.ok((SELECT count(*) FROM storage.objects WHERE bucket_id = 'documents') = 1, 'A sees only own project''s files');
 SELECT pg_temp.ok(
-  pg_temp.bloqueado($q$INSERT INTO storage.objects (bucket_id, name)
-    SELECT 'documentos', id || '/app-1.pdf' FROM t_obras WHERE nome = 'Obra B'$q$),
-  'A não envia arquivo para a obra de B'
+  pg_temp.blocked($q$INSERT INTO storage.objects (bucket_id, name)
+    SELECT 'documents', id || '/app-1.pdf' FROM t_projects WHERE name = 'Project B'$q$),
+  'A cannot upload a file to B''s project'
 );
 SELECT pg_temp.ok(
-  pg_temp.bloqueado($q$INSERT INTO storage.objects (bucket_id, name)
-    SELECT 'documentos', id || '/3B7F12.pdf' FROM t_obras WHERE nome = 'Obra A'$q$),
-  'app não grava no caminho de mensagens do WhatsApp'
+  pg_temp.blocked($q$INSERT INTO storage.objects (bucket_id, name)
+    SELECT 'documents', id || '/3B7F12.pdf' FROM t_projects WHERE name = 'Project A'$q$),
+  'app cannot write to the WhatsApp message path'
 );
-INSERT INTO storage.objects (bucket_id, name) SELECT 'documentos', id || '/app-1.pdf' FROM t_obras WHERE nome = 'Obra A';
-INSERT INTO public.documentos (obra_id, whatsapp_message_id, remetente, tipo_midia, mime_type, tamanho_bytes, storage_path)
-SELECT id, 'app:1', 'A', 'documento', 'application/pdf', 1, id || '/app-1.pdf' FROM t_obras WHERE nome = 'Obra A';
-SELECT pg_temp.ok((SELECT count(*) FROM public.documentos) = 2, 'membro registra arquivo importado no app');
+INSERT INTO storage.objects (bucket_id, name) SELECT 'documents', id || '/app-1.pdf' FROM t_projects WHERE name = 'Project A';
+INSERT INTO public.documents (project_id, whatsapp_message_id, sender, media_type, mime_type, size_bytes, storage_path)
+SELECT id, 'app:1', 'A', 'document', 'application/pdf', 1, id || '/app-1.pdf' FROM t_projects WHERE name = 'Project A';
+SELECT pg_temp.ok((SELECT count(*) FROM public.documents) = 2, 'member registers a file imported in the app');
 SELECT pg_temp.ok(
-  pg_temp.bloqueado($q$INSERT INTO public.documentos (obra_id, whatsapp_message_id, remetente, tipo_midia, mime_type, tamanho_bytes, storage_path)
-    SELECT id, 'msg-falsa', 'A', 'documento', 'application/pdf', 1, id || '/app-2.pdf' FROM t_obras WHERE nome = 'Obra A'$q$),
-  'app não cria documento com id de mensagem do WhatsApp'
+  pg_temp.blocked($q$INSERT INTO public.documents (project_id, whatsapp_message_id, sender, media_type, mime_type, size_bytes, storage_path)
+    SELECT id, 'msg-fake', 'A', 'document', 'application/pdf', 1, id || '/app-2.pdf' FROM t_projects WHERE name = 'Project A'$q$),
+  'app cannot create a document with a WhatsApp message id'
 );
-SELECT pg_temp.ok(pg_temp.bloqueado($q$DELETE FROM public.documentos$q$) OR (SELECT count(*) FROM public.documentos) = 2, 'membro não apaga documentos');
+SELECT pg_temp.ok(pg_temp.blocked($q$DELETE FROM public.documents$q$) OR (SELECT count(*) FROM public.documents) = 2, 'member cannot delete documents');
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
--- Anônimo
+-- Anonymous
 -- ---------------------------------------------------------------------------
 
 SET LOCAL ROLE anon;
-SELECT pg_temp.ok(pg_temp.bloqueado('SELECT count(*) FROM public.obras'), 'anon não lê obras');
-SELECT pg_temp.ok(pg_temp.bloqueado('SELECT count(*) FROM public.eventos_obra'), 'anon não lê eventos');
-SELECT pg_temp.ok(pg_temp.bloqueado('SELECT count(*) FROM public.materiais'), 'anon não lê materiais');
-SELECT pg_temp.ok(pg_temp.bloqueado('SELECT count(*) FROM public.documentos'), 'anon não lê documentos');
-SELECT pg_temp.ok((SELECT count(*) FROM storage.objects WHERE bucket_id = 'documentos') = 0, 'anon não vê arquivos');
+SELECT pg_temp.ok(pg_temp.blocked('SELECT count(*) FROM public.projects'), 'anon cannot read projects');
+SELECT pg_temp.ok(pg_temp.blocked('SELECT count(*) FROM public.project_events'), 'anon cannot read events');
+SELECT pg_temp.ok(pg_temp.blocked('SELECT count(*) FROM public.materials'), 'anon cannot read materials');
+SELECT pg_temp.ok(pg_temp.blocked('SELECT count(*) FROM public.documents'), 'anon cannot read documents');
+SELECT pg_temp.ok((SELECT count(*) FROM storage.objects WHERE bucket_id = 'documents') = 0, 'anon cannot see files');
 RESET ROLE;
 
-\echo 'RLS: todos os testes passaram'
+\echo 'RLS: all tests passed'
 ROLLBACK;

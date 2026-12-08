@@ -1,18 +1,18 @@
 /**
- * Teste automatizado do contrato de extração.
+ * Automated test of the extraction contract.
  *
  *   npm run test:extraction
  *
- * Suíte offline (sempre executa): valida o schema Zod da saída da IA, a paridade
- * com o `responseSchema` enviado ao Gemini e o parser/filtros do webhook.
+ * Offline suite (always runs): validates the Zod schema of the AI output, parity
+ * with the `responseSchema` sent to Gemini and the webhook parser/filters.
  *
- * Suíte live (só com `--live`, ou `npm run test:live`): chama o Gemini de verdade
- * (ruído, gargalo com data relativa, gasto, gasto ligado a item da lista e lista de
- * materiais) e valida a saída. Custa dinheiro: ~8 chamadas por execução, por isso
- * nunca roda sozinha, nem quando há GEMINI_API_KEY no `.env.local`. Com
- * `--require-live`, a ausência da chave faz o script falhar.
+ * Live suite (only with `--live`, or `npm run test:live`): calls the real Gemini
+ * (noise, bottleneck with a relative date, expense, expense linked to a list item and materials
+ * list) and validates the output. Costs money: ~8 calls per run, so it
+ * never runs on its own, not even when there is a GEMINI_API_KEY in `.env.local`. With
+ * `--require-live`, a missing key makes the script fail.
  *
- * Sai com código 1 se qualquer verificação falhar.
+ * Exits with code 1 if any check fails.
  */
 import { existsSync } from "node:fs";
 import { deflateRawSync } from "node:zlib";
@@ -21,46 +21,46 @@ import { z } from "zod";
 import { getGeminiEnv } from "../src/env";
 import { parseMessagesUpsert } from "../src/lib/evolution/schema";
 import { extractEvent } from "../src/lib/extraction/extract";
-import { MAX_CANDIDATOS, candidatosParaGasto, palavrasChave, sugerirItensDoGasto } from "../src/lib/extraction/itens-gasto";
+import { MAX_CANDIDATES, candidatesForExpense, keywords, suggestExpenseItems } from "../src/lib/extraction/expense-items";
 import {
-  CATEGORIAS_GASTO,
-  DiarioSchema,
-  EventoIAObjectSchema,
-  EventoIASchema,
+  EXPENSE_CATEGORIES,
+  DailyLogSchema,
+  AIEventObjectSchema,
+  AIEventSchema,
   ExtractionObjectSchema,
   ExtractionSchema,
-  MAX_EVENTOS_POR_MENSAGEM,
-  GastoIASchema,
-  ItemListaSchema,
-  ListaMateriaisIASchema,
-  PendenciaSchema,
-  TIPOS_EVENTO,
-  geminiEventoSchema,
-  geminiItemListaSchema,
-  geminiListaResponseSchema,
+  MAX_EVENTS_PER_MESSAGE,
+  ExpenseAISchema,
+  ListItemSchema,
+  MaterialsListAISchema,
+  TaskSchema,
+  EVENT_TYPES,
+  geminiEventSchema,
+  geminiListItemSchema,
+  geminiListResponseSchema,
   geminiResponseSchema,
-  toEventoExtraido,
-  toEventosExtraidos,
+  toExtractedEvent,
+  toExtractedEvents,
   type Extraction,
-  type ItemLista,
+  type ListItem,
 } from "../src/lib/extraction/schema";
-import { DocxError, docxParaTexto } from "../src/lib/documentos/docx";
-import { caminhoDocumento, deveGuardar, extensaoDoArquivo, limparNomeArquivo } from "../src/lib/documentos/guardar";
+import { DocxError, docxToText } from "../src/lib/documents/docx";
+import { documentPath, shouldStore, fileExtension, cleanFileName } from "../src/lib/documents/storage";
 import { parseDecimalInput } from "../src/lib/format";
-import { tipoDocumento } from "../src/lib/materiais/arquivo";
-import { chaveMaterial } from "../src/lib/materiais/chave";
+import { documentKind } from "../src/lib/materials/file-types";
+import { materialMatchKey } from "../src/lib/materials/match-key";
 import {
-  aplicacaoCompleta,
-  aplicacaoSelecionada,
-  diffLista,
-  selecaoAlterado,
-  selecaoNovo,
-  selecaoRemovido,
-  type MaterialAtual,
-} from "../src/lib/materiais/diff";
-import { extractGoogleSheetsId } from "../src/lib/materiais/google-sheets";
-import { resumirMateriais } from "../src/lib/materiais/resumo";
-import { extractCodigoVinculo } from "../src/lib/obras/codigo";
+  fullApplication,
+  selectedApplication,
+  diffList,
+  changedSelection,
+  newSelection,
+  removedSelection,
+  type CurrentMaterial,
+} from "../src/lib/materials/diff";
+import { extractGoogleSheetsId } from "../src/lib/materials/google-sheets";
+import { summarizeMaterials } from "../src/lib/materials/summary";
+import { extractLinkCode } from "../src/lib/projects/link-code";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
@@ -80,7 +80,7 @@ function assert(condition: boolean, message: string): asserts condition {
 function assertEqual<T>(actual: T, expected: T, label: string): void {
   assert(
     JSON.stringify(actual) === JSON.stringify(expected),
-    `${label}: esperado ${JSON.stringify(expected)}, recebido ${JSON.stringify(actual)}`,
+    `${label}: expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}`,
   );
 }
 
@@ -104,108 +104,108 @@ function skip(suite: string, name: string, reason: string): void {
 // Fixtures
 // ---------------------------------------------------------------------------
 
-const validPendencia = {
-  tipo_evento: "pendencia",
-  pendencia: {
-    titulo: "Fechar o forro de gesso",
-    responsavel: "Gesseiro",
-    prazo_data: "2026-12-11",
-    trava_etapa: true,
-    etapa_afetada: "Elétrica",
+const validTask = {
+  event_type: "task",
+  task: {
+    title: "Fechar o forro de gesso",
+    assignee: "Gesseiro",
+    due_date: "2026-12-11",
+    blocks_stage: true,
+    affected_stage: "Elétrica",
   },
-  gasto: null,
-  diario: null,
-  lista_materiais: null,
+  expense: null,
+  daily_log: null,
+  materials_list: null,
 };
 
-const validGasto = {
-  tipo_evento: "gasto",
-  pendencia: null,
-  gasto: {
-    descricao: "Cimento e areia",
-    valor_total: 1250,
-    categoria: "material",
-    fornecedor_ou_recebedor: "Casa do Construtor",
-    data_pagamento: null,
+const validExpense = {
+  event_type: "expense",
+  task: null,
+  expense: {
+    description: "Cimento e areia",
+    total_amount: 1250,
+    category: "material",
+    payee: "Casa do Construtor",
+    paid_on: null,
   },
-  diario: null,
-  lista_materiais: null,
+  daily_log: null,
+  materials_list: null,
 };
 
-const validDiario = {
-  tipo_evento: "diario",
-  pendencia: null,
-  gasto: null,
-  diario: { ambiente: "Cozinha", avanco_realizado: "Piso assentado", equipe_presente: "" },
-  lista_materiais: null,
+const validDailyLog = {
+  event_type: "daily_log",
+  task: null,
+  expense: null,
+  daily_log: { area: "Cozinha", progress: "Piso assentado", crew: "" },
+  materials_list: null,
 };
 
-/** Saída da IA para uma mensagem com os eventos dados (nenhum = nada acionável). */
-const msg = (...eventos: object[]) => ({ transcricao_ou_resumo: "Mensagem de teste.", eventos });
+/** AI output for a message with the given events (none = nothing actionable). */
+const msg = (...events: object[]) => ({ transcript_or_summary: "Mensagem de teste.", events });
 
-const item = (overrides: Partial<ItemLista> = {}): ItemLista => ({
-  grupo: "Elétrica",
-  descricao: "Cabo flexível 2,5mm",
-  unidade: "m",
-  quantidade: 100,
-  preco_unitario: 2.5,
-  valor_total: 250,
-  fornecedor: null,
+const item = (overrides: Partial<ListItem> = {}): ListItem => ({
+  section: "Elétrica",
+  description: "Cabo flexível 2,5mm",
+  unit: "m",
+  quantity: 100,
+  unit_price: 2.5,
+  total_amount: 250,
+  supplier: null,
   ...overrides,
 });
 
-const validLista = {
-  tipo_evento: "lista_materiais",
-  pendencia: null,
-  gasto: null,
-  diario: null,
-  lista_materiais: {
-    titulo: "Materiais elétrica",
-    itens: [
+const validList = {
+  event_type: "materials_list",
+  task: null,
+  expense: null,
+  daily_log: null,
+  materials_list: {
+    title: "Materiais elétrica",
+    items: [
       item(),
-      // Total vazio na planilha: calculado por quantidade × unitário.
-      { ...item({ descricao: "Disjuntor 20A", unidade: "un", quantidade: 4, preco_unitario: 18 }), valor_total: "" },
+      // Empty total in the spreadsheet: computed as quantity × unit price.
+      { ...item({ description: "Disjuntor 20A", unit: "un", quantity: 4, unit_price: 18 }), total_amount: "" },
     ],
   },
 };
 
-/** Zip mínimo para testar a leitura do .docx sem dependências (CRC não é verificado pelo leitor). */
-function zip(entradas: Record<string, string>, comprimir: boolean): Uint8Array {
-  const partes: Buffer[] = [];
-  const centrais: Buffer[] = [];
+/** Minimal zip to test .docx reading without dependencies (CRC is not checked by the reader). */
+function zip(entries: Record<string, string>, compress: boolean): Uint8Array {
+  const parts: Buffer[] = [];
+  const centrals: Buffer[] = [];
   let offset = 0;
-  for (const [nome, conteudo] of Object.entries(entradas)) {
-    const dados = Buffer.from(conteudo, "utf8");
-    const corpo = comprimir ? deflateRawSync(dados) : dados;
-    const nomeBytes = Buffer.from(nome, "utf8");
+  for (const [name, content] of Object.entries(entries)) {
+    const data = Buffer.from(content, "utf8");
+    const body = compress ? deflateRawSync(data) : data;
+    const nameBytes = Buffer.from(name, "utf8");
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(comprimir ? 8 : 0, 8);
-    local.writeUInt32LE(corpo.length, 18);
-    local.writeUInt32LE(dados.length, 22);
-    local.writeUInt16LE(nomeBytes.length, 26);
+    local.writeUInt16LE(compress ? 8 : 0, 8);
+    local.writeUInt32LE(body.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBytes.length, 26);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE(comprimir ? 8 : 0, 10);
-    central.writeUInt32LE(corpo.length, 20);
-    central.writeUInt32LE(dados.length, 24);
-    central.writeUInt16LE(nomeBytes.length, 28);
+    central.writeUInt16LE(compress ? 8 : 0, 10);
+    central.writeUInt32LE(body.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(nameBytes.length, 28);
     central.writeUInt32LE(offset, 42);
-    partes.push(local, nomeBytes, corpo);
-    centrais.push(central, nomeBytes);
-    offset += 30 + nomeBytes.length + corpo.length;
+    parts.push(local, nameBytes, body);
+    centrals.push(central, nameBytes);
+    offset += 30 + nameBytes.length + body.length;
   }
-  const diretorio = Buffer.concat(centrais);
-  const fim = Buffer.alloc(22);
-  fim.writeUInt32LE(0x06054b50, 0);
-  fim.writeUInt16LE(Object.keys(entradas).length, 8);
-  fim.writeUInt16LE(Object.keys(entradas).length, 10);
-  fim.writeUInt32LE(diretorio.length, 12);
-  fim.writeUInt32LE(offset, 16);
-  return new Uint8Array(Buffer.concat([...partes, diretorio, fim]));
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(entries).length, 8);
+  end.writeUInt16LE(Object.keys(entries).length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return new Uint8Array(Buffer.concat([...parts, directory, end]));
 }
 
-const DOCUMENTO_XML = [
+const DOCUMENT_XML = [
   '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="w"><w:body>',
   "<w:p><w:r><w:t>Ata da reunião &amp; obra (caf&#233;)</w:t></w:r></w:p>",
   '<w:p><w:r><w:t xml:space="preserve">Comprar </w:t></w:r><w:r><w:t>rejunte</w:t><w:tab/><w:t>cinza</w:t></w:r></w:p>',
@@ -214,20 +214,20 @@ const DOCUMENTO_XML = [
   "<w:tc><w:p><w:r><w:t>6 kg</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/></w:body></w:document>",
 ].join("\n");
 
-function material(overrides: Partial<MaterialAtual> & { descricao: string }): MaterialAtual {
+function material(overrides: Partial<CurrentMaterial> & { description: string }): CurrentMaterial {
   const base = {
-    id: overrides.id ?? `id-${overrides.descricao}`,
-    grupo: "Elétrica",
-    unidade: "m",
-    quantidade: 100,
-    preco_unitario: 2.5,
-    valor_previsto: 250,
-    fornecedor: null,
-    comprado: false,
-    ligado_a_gasto: false,
+    id: overrides.id ?? `id-${overrides.description}`,
+    section: "Elétrica",
+    unit: "m",
+    quantity: 100,
+    unit_price: 2.5,
+    planned_amount: 250,
+    supplier: null,
+    purchased: false,
+    linked_to_expense: false,
     ...overrides,
   };
-  return { ...base, chave: chaveMaterial(base) };
+  return { ...base, match_key: materialMatchKey(base) };
 }
 
 const GROUP = "120363000000000000@g.us";
@@ -245,7 +245,7 @@ function upsert(message: Record<string, unknown>, key: Partial<{ remoteJid: stri
 }
 
 // ---------------------------------------------------------------------------
-// Suíte offline
+// Offline suite
 // ---------------------------------------------------------------------------
 
 function geminiProperties(schema: Schema): Record<string, Schema> {
@@ -255,208 +255,208 @@ function geminiProperties(schema: Schema): Record<string, Schema> {
 async function offlineSuite(): Promise<void> {
   const suite = "offline";
 
-  await test(suite, "aceita evento válido de cada tipo e mensagem com vários ou nenhum evento", () => {
-    for (const fixture of [validPendencia, validGasto, validDiario, validLista]) {
-      const parsed = EventoIASchema.safeParse(fixture);
-      assert(parsed.success, `${fixture.tipo_evento} deveria ser válido: ${parsed.error?.message ?? ""}`);
+  await test(suite, "accepts a valid event of each type and a message with several or no events", () => {
+    for (const fixture of [validTask, validExpense, validDailyLog, validList]) {
+      const parsed = AIEventSchema.safeParse(fixture);
+      assert(parsed.success, `${fixture.event_type} should be valid: ${parsed.error?.message ?? ""}`);
     }
-    assertEqual(ExtractionSchema.parse(msg(validGasto, validPendencia)).eventos.length, 2, "dois eventos");
-    assertEqual(ExtractionSchema.parse(msg()).eventos, [], "nenhum evento");
-    assert(!ExtractionSchema.safeParse({ eventos: [] }).success, "transcrição obrigatória");
+    assertEqual(ExtractionSchema.parse(msg(validExpense, validTask)).events.length, 2, "two events");
+    assertEqual(ExtractionSchema.parse(msg()).events, [], "no events");
+    assert(!ExtractionSchema.safeParse({ events: [] }).success, "transcript required");
   });
 
-  await test(suite, "normaliza datetime ISO para YYYY-MM-DD e vazio para null", () => {
-    const parsed = EventoIASchema.parse({
-      ...validPendencia,
-      pendencia: { ...validPendencia.pendencia, prazo_data: "2026-12-11T00:00:00.000Z", etapa_afetada: "  " },
+  await test(suite, "normalizes ISO datetime to YYYY-MM-DD and empty to null", () => {
+    const parsed = AIEventSchema.parse({
+      ...validTask,
+      task: { ...validTask.task, due_date: "2026-12-11T00:00:00.000Z", affected_stage: "  " },
     });
-    assertEqual(parsed.pendencia?.prazo_data, "2026-12-11", "prazo_data");
-    assertEqual(parsed.pendencia?.etapa_afetada, null, "etapa_afetada");
-    assertEqual(EventoIASchema.parse(validDiario).diario?.equipe_presente, null, "equipe_presente");
+    assertEqual(parsed.task?.due_date, "2026-12-11", "due_date");
+    assertEqual(parsed.task?.affected_stage, null, "affected_stage");
+    assertEqual(AIEventSchema.parse(validDailyLog).daily_log?.crew, null, "crew");
   });
 
-  await test(suite, "rejeita tipo_evento sem o objeto correspondente", () => {
-    assert(!EventoIASchema.safeParse({ ...validGasto, gasto: null }).success, "gasto null deveria falhar");
-    assert(!EventoIASchema.safeParse({ ...validPendencia, pendencia: null }).success, "pendencia null deveria falhar");
-    assert(!ExtractionSchema.safeParse(msg(validDiario, { ...validGasto, gasto: null })).success, "um evento inválido invalida a mensagem");
+  await test(suite, "rejects event_type without the matching object", () => {
+    assert(!AIEventSchema.safeParse({ ...validExpense, expense: null }).success, "null expense should fail");
+    assert(!AIEventSchema.safeParse({ ...validTask, task: null }).success, "null task should fail");
+    assert(!ExtractionSchema.safeParse(msg(validDailyLog, { ...validExpense, expense: null })).success, "one invalid event invalidates the message");
   });
 
-  await test(suite, "rejeita categoria, valor, data e tipo inválidos", () => {
-    const comGasto = (gasto: Record<string, unknown>) => ({ ...validGasto, gasto: { ...validGasto.gasto, ...gasto } });
-    assert(!EventoIASchema.safeParse(comGasto({ categoria: "ferramenta" })).success, "categoria inválida");
-    assert(!EventoIASchema.safeParse(comGasto({ valor_total: "1.250,00" })).success, "valor como string");
-    assert(!EventoIASchema.safeParse(comGasto({ valor_total: -10 })).success, "valor negativo");
-    assert(!EventoIASchema.safeParse(comGasto({ data_pagamento: "11/12/2026" })).success, "data dd/mm/aaaa");
-    assert(!EventoIASchema.safeParse({ ...validDiario, tipo_evento: "ignorar" }).success, "ignorar não é tipo de evento");
+  await test(suite, "rejects invalid category, amount, date and type", () => {
+    const withExpense = (expense: Record<string, unknown>) => ({ ...validExpense, expense: { ...validExpense.expense, ...expense } });
+    assert(!AIEventSchema.safeParse(withExpense({ category: "ferramenta" })).success, "invalid category");
+    assert(!AIEventSchema.safeParse(withExpense({ total_amount: "1.250,00" })).success, "amount as string");
+    assert(!AIEventSchema.safeParse(withExpense({ total_amount: -10 })).success, "negative amount");
+    assert(!AIEventSchema.safeParse(withExpense({ paid_on: "11/12/2026" })).success, "dd/mm/yyyy date");
+    assert(!AIEventSchema.safeParse({ ...validDailyLog, event_type: "ignore" }).success, "ignore is not an event type");
   });
 
-  await test(suite, "toEventosExtraidos: um por assunto, na ordem, reduzidos ao sub-objeto e limitados", () => {
-    assertEqual(toEventosExtraidos(ExtractionSchema.parse(msg())), [], "nada acionável");
-    const eventos = toEventosExtraidos(ExtractionSchema.parse(msg(validGasto, validPendencia)));
-    assertEqual(eventos.map((evento) => evento.tipo_evento), ["gasto", "pendencia"], "ordem");
-    assertEqual(eventos[0]?.tipo_evento === "gasto" ? eventos[0].dados.valor_total : null, 1250, "valor");
-    const muitos = ExtractionSchema.parse(msg(...Array.from({ length: MAX_EVENTOS_POR_MENSAGEM + 2 }, () => validDiario)));
-    assertEqual(toEventosExtraidos(muitos).length, MAX_EVENTOS_POR_MENSAGEM, "limite por mensagem");
-    const comListaVazia = msg(validDiario, { ...validLista, lista_materiais: { titulo: "Pagamentos", itens: [] } });
-    assertEqual(toEventosExtraidos(ExtractionSchema.parse(comListaVazia)).map((e) => e.tipo_evento), ["diario"], "lista vazia sai");
+  await test(suite, "toExtractedEvents: one per subject, in order, reduced to the sub-object and capped", () => {
+    assertEqual(toExtractedEvents(ExtractionSchema.parse(msg())), [], "nothing actionable");
+    const events = toExtractedEvents(ExtractionSchema.parse(msg(validExpense, validTask)));
+    assertEqual(events.map((event) => event.event_type), ["expense", "task"], "order");
+    assertEqual(events[0]?.event_type === "expense" ? events[0].data.total_amount : null, 1250, "amount");
+    const many = ExtractionSchema.parse(msg(...Array.from({ length: MAX_EVENTS_PER_MESSAGE + 2 }, () => validDailyLog)));
+    assertEqual(toExtractedEvents(many).length, MAX_EVENTS_PER_MESSAGE, "per-message limit");
+    const withEmptyList = msg(validDailyLog, { ...validList, materials_list: { title: "Pagamentos", items: [] } });
+    assertEqual(toExtractedEvents(ExtractionSchema.parse(withEmptyList)).map((e) => e.event_type), ["daily_log"], "empty list dropped");
   });
 
-  await test(suite, "responseSchema do Gemini tem paridade com o Zod", () => {
+  await test(suite, "Gemini responseSchema is in parity with Zod", () => {
     const root = geminiProperties(geminiResponseSchema);
-    assertEqual(Object.keys(root).sort(), Object.keys(ExtractionObjectSchema.shape).sort(), "campos raiz");
-    assertEqual([...(geminiResponseSchema.required ?? [])].sort(), Object.keys(root).sort(), "required raiz");
-    assertEqual(root.eventos?.items, geminiEventoSchema, "eventos usa o schema de evento");
-    assertEqual(root.eventos?.maxItems, String(MAX_EVENTOS_POR_MENSAGEM), "limite de eventos");
+    assertEqual(Object.keys(root).sort(), Object.keys(ExtractionObjectSchema.shape).sort(), "root fields");
+    assertEqual([...(geminiResponseSchema.required ?? [])].sort(), Object.keys(root).sort(), "root required");
+    assertEqual(root.events?.items, geminiEventSchema, "events uses the event schema");
+    assertEqual(root.events?.maxItems, String(MAX_EVENTS_PER_MESSAGE), "events limit");
 
-    const evento = geminiProperties(geminiEventoSchema);
-    assertEqual(Object.keys(evento).sort(), Object.keys(EventoIAObjectSchema.shape).sort(), "campos do evento");
-    assertEqual([...(geminiEventoSchema.required ?? [])].sort(), Object.keys(evento).sort(), "required do evento");
-    assertEqual(evento.tipo_evento?.enum, [...TIPOS_EVENTO], "enum tipo_evento");
+    const event = geminiProperties(geminiEventSchema);
+    assertEqual(Object.keys(event).sort(), Object.keys(AIEventObjectSchema.shape).sort(), "event fields");
+    assertEqual([...(geminiEventSchema.required ?? [])].sort(), Object.keys(event).sort(), "event required");
+    assertEqual(event.event_type?.enum, [...EVENT_TYPES], "event_type enum");
 
     const nested = {
-      pendencia: PendenciaSchema,
-      gasto: GastoIASchema,
-      diario: DiarioSchema,
-      lista_materiais: ListaMateriaisIASchema,
+      task: TaskSchema,
+      expense: ExpenseAISchema,
+      daily_log: DailyLogSchema,
+      materials_list: MaterialsListAISchema,
     } as const;
     for (const [key, zodSchema] of Object.entries(nested)) {
-      const gemini = evento[key];
-      assert(gemini !== undefined, `campo ${key} ausente no responseSchema`);
-      assert(gemini.nullable === true, `${key} deveria ser nullable`);
+      const gemini = event[key];
+      assert(gemini !== undefined, `field ${key} missing from responseSchema`);
+      assert(gemini.nullable === true, `${key} should be nullable`);
       const props = geminiProperties(gemini);
-      assertEqual(Object.keys(props).sort(), Object.keys(zodSchema.shape).sort(), `campos de ${key}`);
-      assertEqual([...(gemini.required ?? [])].sort(), Object.keys(props).sort(), `required de ${key}`);
+      assertEqual(Object.keys(props).sort(), Object.keys(zodSchema.shape).sort(), `fields of ${key}`);
+      assertEqual([...(gemini.required ?? [])].sort(), Object.keys(props).sort(), `required of ${key}`);
     }
-    assertEqual(geminiProperties(evento.gasto ?? {}).categoria?.enum, [...CATEGORIAS_GASTO], "enum categoria");
+    assertEqual(geminiProperties(event.expense ?? {}).category?.enum, [...EXPENSE_CATEGORIES], "category enum");
 
-    const itemProps = geminiProperties(geminiItemListaSchema);
-    assertEqual(Object.keys(itemProps).sort(), Object.keys(ItemListaSchema.shape).sort(), "campos do item da lista");
-    assertEqual([...(geminiItemListaSchema.required ?? [])].sort(), Object.keys(itemProps).sort(), "required do item");
-    assertEqual(geminiProperties(evento.lista_materiais ?? {}).itens?.items, geminiItemListaSchema, "itens da lista no classificador");
-    assertEqual(geminiProperties(geminiListaResponseSchema).itens?.items, geminiItemListaSchema, "itens no extrator de planilha");
-    assertEqual(geminiListaResponseSchema.nullable, false, "extrator de planilha não é nullable");
+    const itemProps = geminiProperties(geminiListItemSchema);
+    assertEqual(Object.keys(itemProps).sort(), Object.keys(ListItemSchema.shape).sort(), "list item fields");
+    assertEqual([...(geminiListItemSchema.required ?? [])].sort(), Object.keys(itemProps).sort(), "item required");
+    assertEqual(geminiProperties(event.materials_list ?? {}).items?.items, geminiListItemSchema, "list items in the classifier");
+    assertEqual(geminiProperties(geminiListResponseSchema).items?.items, geminiListItemSchema, "items in the spreadsheet extractor");
+    assertEqual(geminiListResponseSchema.nullable, false, "spreadsheet extractor is not nullable");
   });
 
-  await test(suite, "lista: calcula total por quantidade × unitário e descarta lista vazia", () => {
-    const evento = toEventoExtraido(EventoIASchema.parse(validLista));
-    assert(evento?.tipo_evento === "lista_materiais", "deveria virar lista_materiais");
-    assertEqual(evento.dados.itens.map((i) => i.valor_total), [250, 72], "totais");
-    const vazia = { ...validLista, lista_materiais: { titulo: "Pagamentos", itens: [] } };
-    assertEqual(toEventoExtraido(EventoIASchema.parse(vazia)), null, "lista vazia");
-    assert(!EventoIASchema.safeParse({ ...validLista, lista_materiais: null }).success, "lista null deveria falhar");
+  await test(suite, "list: computes total as quantity × unit price and drops an empty list", () => {
+    const event = toExtractedEvent(AIEventSchema.parse(validList));
+    assert(event?.event_type === "materials_list", "should become materials_list");
+    assertEqual(event.data.items.map((i) => i.total_amount), [250, 72], "totals");
+    const empty = { ...validList, materials_list: { title: "Pagamentos", items: [] } };
+    assertEqual(toExtractedEvent(AIEventSchema.parse(empty)), null, "empty list");
+    assert(!AIEventSchema.safeParse({ ...validList, materials_list: null }).success, "null list should fail");
   });
 
-  await test(suite, "gasto sai da classificação sem itens sugeridos (sugestão é à parte)", () => {
-    const evento = toEventoExtraido(EventoIASchema.parse(validGasto));
-    assert(evento?.tipo_evento === "gasto", "gasto");
-    assertEqual(evento.dados.itens_sugeridos, [], "itens_sugeridos");
+  await test(suite, "expense comes out of classification without suggested items (suggestion is separate)", () => {
+    const event = toExtractedEvent(AIEventSchema.parse(validExpense));
+    assert(event?.event_type === "expense", "expense");
+    assertEqual(event.data.suggested_material_ids, [], "suggested_material_ids");
   });
 
-  await test(suite, "itens do gasto: palavras-chave sem acento, plural e palavras vazias", () => {
-    assertEqual([...palavrasChave("Caixas de Passagem 4x2 com Tubos")], ["caixa", "passagem", "4x2", "tubo"], "palavras");
-    assertEqual([...palavrasChave("Metais e Conexões")], ["metal", "conexao"], "plural irregular");
-    assertEqual([...palavrasChave("Cabo flexível 2,5mm 20A")], ["cabo", "flexivel", "2,5", "20"], "medida separada da unidade");
-    assertEqual([...palavrasChave("Cabo 2,5 mm²")], ["cabo", "2,5"], "mm² como na lista");
+  await test(suite, "expense items: keywords without accents, plurals and stop words", () => {
+    assertEqual([...keywords("Caixas de Passagem 4x2 com Tubos")], ["caixa", "passagem", "4x2", "tubo"], "words");
+    assertEqual([...keywords("Metais e Conexões")], ["metal", "conexao"], "irregular plural");
+    assertEqual([...keywords("Cabo flexível 2,5mm 20A")], ["cabo", "flexivel", "2,5", "20"], "measure split from unit");
+    assertEqual([...keywords("Cabo 2,5 mm²")], ["cabo", "2,5"], "mm² as in the list");
   });
 
-  await test(suite, "itens do gasto: candidatos só com palavra em comum, mais parecidos primeiro", () => {
-    const itens = [
-      { id: "cabo", descricao: "Cabo flexível 2,5mm", quantidade: 100, unidade: "m" },
-      { id: "porc", descricao: "Porcelanato 60x60 acetinado", quantidade: 38, unidade: "m²" },
-      { id: "porc2", descricao: "Porcelanato 90x90 polido", quantidade: 12, unidade: "m²" },
-      { id: "arg", descricao: "Argamassa AC-III", quantidade: 20, unidade: "sc" },
+  await test(suite, "expense items: candidates only with a shared word, most similar first", () => {
+    const items = [
+      { id: "cabo", description: "Cabo flexível 2,5mm", quantity: 100, unit: "m" },
+      { id: "porc", description: "Porcelanato 60x60 acetinado", quantity: 38, unit: "m²" },
+      { id: "porc2", description: "Porcelanato 90x90 polido", quantity: 12, unit: "m²" },
+      { id: "arg", description: "Argamassa AC-III", quantity: 20, unit: "sc" },
     ];
-    assertEqual(candidatosParaGasto("Porcelanato 60x60 na Leroy", itens).map((i) => i.id), ["porc", "porc2"], "medida pesa mais");
-    assertEqual(candidatosParaGasto("Mão de obra do eletricista", itens), [], "sem candidato: não chama a IA");
-    assertEqual(candidatosParaGasto("Pagamento", itens), [], "só palavra vazia");
-    const muitos = Array.from({ length: 50 }, (_, i) => ({ ...itens[0], id: `c${i}` }));
-    assertEqual(candidatosParaGasto("cabo", muitos).length, MAX_CANDIDATOS, "limite de candidatos");
+    assertEqual(candidatesForExpense("Porcelanato 60x60 na Leroy", items).map((i) => i.id), ["porc", "porc2"], "measure weighs more");
+    assertEqual(candidatesForExpense("Mão de obra do eletricista", items), [], "no candidate: AI not called");
+    assertEqual(candidatesForExpense("Pagamento", items), [], "stop word only");
+    const many = Array.from({ length: 50 }, (_, i) => ({ ...items[0], id: `c${i}` }));
+    assertEqual(candidatesForExpense("cabo", many).length, MAX_CANDIDATES, "candidate limit");
   });
 
-  await test(suite, "chave do item: ignora acento, caixa, espaços e sinônimos de unidade", () => {
+  await test(suite, "item match key: ignores accents, case, spaces and unit synonyms", () => {
     assertEqual(
-      chaveMaterial({ grupo: " Elétrica ", descricao: "Cabo  Flexível 2,5mm", unidade: "Metros" }),
-      chaveMaterial({ grupo: "eletrica", descricao: "cabo flexivel 2,5mm", unidade: "m" }),
-      "equivalentes",
+      materialMatchKey({ section: " Elétrica ", description: "Cabo  Flexível 2,5mm", unit: "Metros" }),
+      materialMatchKey({ section: "eletrica", description: "cabo flexivel 2,5mm", unit: "m" }),
+      "equivalent",
     );
-    assertEqual(chaveMaterial({ grupo: null, descricao: "Piso", unidade: "M2" }), "|piso|m²", "m2 → m²");
+    assertEqual(materialMatchKey({ section: null, description: "Piso", unit: "M2" }), "|piso|m²", "m2 → m²");
     assert(
-      chaveMaterial({ grupo: null, descricao: "Piso", unidade: "m²" }) !== chaveMaterial({ grupo: null, descricao: "Piso", unidade: "cx" }),
-      "unidade diferente = item diferente",
+      materialMatchKey({ section: null, description: "Piso", unit: "m²" }) !== materialMatchKey({ section: null, description: "Piso", unit: "cx" }),
+      "different unit = different item",
     );
   });
 
-  await test(suite, "diff da lista: novos, mudaram, saem, comprados preservados e duplicatas somadas", () => {
-    const atuais = [
-      material({ descricao: "Cabo flexível 2,5mm" }),
-      material({ descricao: "Disjuntor 20A", unidade: "un", quantidade: 4, preco_unitario: 18, valor_previsto: 72 }),
-      material({ descricao: "Eletroduto 3/4", quantidade: 30, preco_unitario: 4, valor_previsto: 120 }),
-      material({ descricao: "Caixa 4x2", unidade: "un", quantidade: 10, preco_unitario: 3, valor_previsto: 30, comprado: true }),
-      material({ descricao: "Fita isolante", unidade: "un", quantidade: 2, preco_unitario: 8, valor_previsto: 16, ligado_a_gasto: true }),
+  await test(suite, "list diff: new, changed, removed, purchased preserved and duplicates summed", () => {
+    const current = [
+      material({ description: "Cabo flexível 2,5mm" }),
+      material({ description: "Disjuntor 20A", unit: "un", quantity: 4, unit_price: 18, planned_amount: 72 }),
+      material({ description: "Eletroduto 3/4", quantity: 30, unit_price: 4, planned_amount: 120 }),
+      material({ description: "Caixa 4x2", unit: "un", quantity: 10, unit_price: 3, planned_amount: 30, purchased: true }),
+      material({ description: "Fita isolante", unit: "un", quantity: 2, unit_price: 8, planned_amount: 16, linked_to_expense: true }),
     ];
-    const proposta = [
+    const proposal = [
       item(),
-      item({ descricao: "disjuntor 20a", unidade: "UN", quantidade: 6, preco_unitario: 18, valor_total: 108 }),
-      item({ descricao: "Tomada 10A", unidade: "un", quantidade: 5, preco_unitario: 12, valor_total: 60 }),
-      item({ descricao: "Tomada 10A", unidade: "un", quantidade: 3, preco_unitario: 12, valor_total: 36 }),
+      item({ description: "disjuntor 20a", unit: "UN", quantity: 6, unit_price: 18, total_amount: 108 }),
+      item({ description: "Tomada 10A", unit: "un", quantity: 5, unit_price: 12, total_amount: 60 }),
+      item({ description: "Tomada 10A", unit: "un", quantity: 3, unit_price: 12, total_amount: 36 }),
     ];
-    const diff = diffLista(atuais, proposta);
-    assertEqual(diff.iguais.map((m) => m.descricao), ["Cabo flexível 2,5mm"], "iguais");
-    assertEqual(diff.novos.map((m) => [m.descricao, m.quantidade, m.valor_previsto]), [["Tomada 10A", 8, 96]], "novos somados");
+    const diff = diffList(current, proposal);
+    assertEqual(diff.unchanged.map((m) => m.description), ["Cabo flexível 2,5mm"], "unchanged");
+    assertEqual(diff.new.map((m) => [m.description, m.quantity, m.planned_amount]), [["Tomada 10A", 8, 96]], "new summed");
     assertEqual(
-      diff.alterados.map((a) => a.mudancas.map((m) => [m.campo, m.antes, m.depois])),
-      [[["quantidade", 4, 6], ["valor_previsto", 72, 108]]],
-      "alterados",
+      diff.changed.map((c) => c.changes.map((m) => [m.field, m.before, m.after])),
+      [[["quantity", 4, 6], ["planned_amount", 72, 108]]],
+      "changed",
     );
     assertEqual(
-      diff.removidos.map((r) => [r.atual.descricao, r.bloqueado]),
+      diff.removed.map((r) => [r.current.description, r.locked]),
       [["Eletroduto 3/4", false], ["Caixa 4x2", true], ["Fita isolante", true]],
-      "removidos",
+      "removed",
     );
 
-    const tudo = new Set([
-      selecaoNovo(diff.novos[0]?.chave ?? ""),
-      selecaoAlterado("id-Disjuntor 20A"),
-      selecaoRemovido("id-Eletroduto 3/4"),
-      selecaoRemovido("id-Caixa 4x2"),
+    const all = new Set([
+      newSelection(diff.new[0]?.match_key ?? ""),
+      changedSelection("id-Disjuntor 20A"),
+      removedSelection("id-Eletroduto 3/4"),
+      removedSelection("id-Caixa 4x2"),
     ]);
-    const aplicacao = aplicacaoSelecionada(diff, tudo);
-    assertEqual(aplicacao.novos.length, 1, "aplica novo");
-    assertEqual(aplicacao.alterados.map((a) => [a.id, a.quantidade]), [["id-Disjuntor 20A", 6]], "aplica alterado");
-    assertEqual(aplicacao.remover, ["id-Eletroduto 3/4"], "nunca remove comprado");
-    const parcial = aplicacaoSelecionada(diff, new Set([selecaoAlterado("id-Disjuntor 20A")]));
-    assertEqual([parcial.novos.length, parcial.alterados.length, parcial.remover.length], [0, 1, 0], "só o marcado");
-    // Aprovação automática: igual a marcar tudo; comprados e ligados a gasto continuam na lista.
-    assertEqual(aplicacaoCompleta(diff), aplicacao, "aprovação automática aplica tudo menos os bloqueados");
+    const application = selectedApplication(diff, all);
+    assertEqual(application.new.length, 1, "applies new");
+    assertEqual(application.changed.map((c) => [c.id, c.quantity]), [["id-Disjuntor 20A", 6]], "applies changed");
+    assertEqual(application.remove, ["id-Eletroduto 3/4"], "never removes purchased");
+    const partial = selectedApplication(diff, new Set([changedSelection("id-Disjuntor 20A")]));
+    assertEqual([partial.new.length, partial.changed.length, partial.remove.length], [0, 1, 0], "only the selected one");
+    // Auto-approval: same as selecting everything; purchased and expense-linked items stay in the list.
+    assertEqual(fullApplication(diff), application, "auto-approval applies everything except locked items");
   });
 
-  await test(suite, "diff da lista: planilha com outra grafia não duplica seção nem apaga fornecedor", () => {
-    const atuais = [
-      material({ descricao: "Cabo flexível 2,5mm", fornecedor: "Leroy Merlin" }),
-      material({ descricao: "Tubo PVC 25mm", grupo: "Hidráulica", unidade: "br", quantidade: 12, preco_unitario: 21, valor_previsto: 252 }),
+  await test(suite, "list diff: spreadsheet with different spelling doesn't duplicate a section or erase the supplier", () => {
+    const current = [
+      material({ description: "Cabo flexível 2,5mm", supplier: "Leroy Merlin" }),
+      material({ description: "Tubo PVC 25mm", section: "Hidráulica", unit: "br", quantity: 12, unit_price: 21, planned_amount: 252 }),
     ];
-    const proposta = [
-      item({ grupo: "ELÉTRICA", descricao: "CABO FLEXIVEL 2,5MM", quantidade: 120, valor_total: 300 }),
-      item({ grupo: "HIDRÁULICA", descricao: "Tubo PVC 25mm", unidade: "barra", quantidade: 12, preco_unitario: 21, valor_total: 252 }),
-      item({ grupo: "ELETRICA", descricao: "Caixa 4x2", unidade: "un", quantidade: 10, preco_unitario: 3.5, valor_total: 35 }),
+    const proposal = [
+      item({ section: "ELÉTRICA", description: "CABO FLEXIVEL 2,5MM", quantity: 120, total_amount: 300 }),
+      item({ section: "HIDRÁULICA", description: "Tubo PVC 25mm", unit: "barra", quantity: 12, unit_price: 21, total_amount: 252 }),
+      item({ section: "ELETRICA", description: "Caixa 4x2", unit: "un", quantity: 10, unit_price: 3.5, total_amount: 35 }),
     ];
-    const diff = diffLista(atuais, proposta);
-    assertEqual(diff.iguais.map((m) => m.descricao), ["Tubo PVC 25mm"], "unidade e grupo com outra grafia: sem mudança");
+    const diff = diffList(current, proposal);
+    assertEqual(diff.unchanged.map((m) => m.description), ["Tubo PVC 25mm"], "unit and section with different spelling: no change");
     assertEqual(
-      diff.alterados.map((a) => [a.proposto.grupo, a.proposto.descricao, a.proposto.fornecedor, a.mudancas.map((m) => m.campo)]),
-      [["Elétrica", "Cabo flexível 2,5mm", "Leroy Merlin", ["quantidade", "valor_previsto"]]],
-      "alterado mantém grafia e fornecedor atuais",
+      diff.changed.map((c) => [c.proposed.section, c.proposed.description, c.proposed.supplier, c.changes.map((m) => m.field)]),
+      [["Elétrica", "Cabo flexível 2,5mm", "Leroy Merlin", ["quantity", "planned_amount"]]],
+      "changed keeps current spelling and supplier",
     );
-    assertEqual(diff.novos.map((m) => m.grupo), ["Elétrica"], "novo entra na seção existente");
+    assertEqual(diff.new.map((m) => m.section), ["Elétrica"], "new item goes into the existing section");
   });
 
-  await test(suite, "resumo de materiais: previsto, comprado e pago sem contar gasto duas vezes", () => {
-    const resumo = resumirMateriais(
+  await test(suite, "materials summary: planned, purchased and paid without counting an expense twice", () => {
+    const summary = summarizeMaterials(
       [
-        { id: "a", valor_previsto: 100, comprado: true, gastoIds: ["g1"] },
-        { id: "b", valor_previsto: 50, comprado: true, gastoIds: ["g2"] },
-        { id: "c", valor_previsto: 30, comprado: true, gastoIds: ["g2"] },
-        { id: "d", valor_previsto: null, comprado: false, gastoIds: [] },
+        { id: "a", planned_amount: 100, purchased: true, expenseIds: ["g1"] },
+        { id: "b", planned_amount: 50, purchased: true, expenseIds: ["g2"] },
+        { id: "c", planned_amount: 30, purchased: true, expenseIds: ["g2"] },
+        { id: "d", planned_amount: null, purchased: false, expenseIds: [] },
       ],
       new Map([
         ["g1", 120],
@@ -464,78 +464,78 @@ async function offlineSuite(): Promise<void> {
       ]),
     );
     assertEqual(
-      [resumo.itens, resumo.comprados, resumo.totalPrevisto, resumo.itensSemValor, resumo.previstoComprados, resumo.pagoLigado],
+      [summary.items, summary.purchased, summary.totalPlanned, summary.itemsWithoutAmount, summary.plannedPurchased, summary.linkedPaid],
       [4, 3, 180, 1, 180, 190],
-      "totais",
+      "totals",
     );
-    assertEqual(resumo.pagamentos.get("a")?.pagoExclusivo, 120, "pago exclusivo");
-    assertEqual(resumo.pagamentos.get("b")?.comprasCompartilhadas, [{ gastoId: "g2", valor: 70, itens: 2 }], "compra compartilhada");
+    assertEqual(summary.payments.get("a")?.exclusivePaid, 120, "exclusive paid");
+    assertEqual(summary.payments.get("b")?.sharedPurchases, [{ expenseId: "g2", amount: 70, items: 2 }], "shared purchase");
   });
 
-  await test(suite, "arquivos: planilhas por mimetype ou extensão, PDF, Word .docx, e recusa .doc", () => {
+  await test(suite, "files: spreadsheets by mimetype or extension, PDF, Word .docx, and rejects .doc", () => {
     const xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    assertEqual(tipoDocumento(xlsx, "lista.xlsx"), { tipo: "planilha", mimeType: xlsx }, "xlsx");
-    assertEqual(tipoDocumento("application/octet-stream", "Lista.XLSX"), { tipo: "planilha", mimeType: xlsx }, "octet-stream + .xlsx");
-    assertEqual(tipoDocumento("text/plain", "itens.csv"), { tipo: "planilha", mimeType: "text/csv" }, "csv como text/plain");
-    assertEqual(tipoDocumento("application/pdf", null), { tipo: "pdf", mimeType: "application/pdf" }, "pdf");
+    assertEqual(documentKind(xlsx, "lista.xlsx"), { kind: "spreadsheet", mimeType: xlsx }, "xlsx");
+    assertEqual(documentKind("application/octet-stream", "Lista.XLSX"), { kind: "spreadsheet", mimeType: xlsx }, "octet-stream + .xlsx");
+    assertEqual(documentKind("text/plain", "itens.csv"), { kind: "spreadsheet", mimeType: "text/csv" }, "csv as text/plain");
+    assertEqual(documentKind("application/pdf", null), { kind: "pdf", mimeType: "application/pdf" }, "pdf");
     const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-    assertEqual(tipoDocumento(docx, "ata.docx"), { tipo: "docx", mimeType: docx }, "docx");
-    assertEqual(tipoDocumento("application/octet-stream", "Orçamento.DOCX"), { tipo: "docx", mimeType: docx }, "octet-stream + .docx");
-    assertEqual(tipoDocumento("application/msword", "orcamento.doc"), null, "doc");
-    assertEqual(tipoDocumento("application/octet-stream", "foto.heic"), null, "extensão desconhecida");
+    assertEqual(documentKind(docx, "ata.docx"), { kind: "docx", mimeType: docx }, "docx");
+    assertEqual(documentKind("application/octet-stream", "Orçamento.DOCX"), { kind: "docx", mimeType: docx }, "octet-stream + .docx");
+    assertEqual(documentKind("application/msword", "orcamento.doc"), null, "doc");
+    assertEqual(documentKind("application/octet-stream", "foto.heic"), null, "unknown extension");
   });
 
-  await test(suite, "documentos: guarda PDF/Word/planilha sempre, foto só com evento, nunca áudio ou texto", () => {
+  await test(suite, "documents: always stores PDF/Word/spreadsheet, photo only with an event, never audio or text", () => {
     assertEqual(
-      [deveGuardar("documento", false), deveGuardar("imagem", true), deveGuardar("imagem", false), deveGuardar("audio", true), deveGuardar("texto", true)],
+      [shouldStore("document", false), shouldStore("image", true), shouldStore("image", false), shouldStore("audio", true), shouldStore("text", true)],
       [true, true, false, false, false],
-      "o que guardar",
+      "what to store",
     );
-    const obra = "7e681ed1-930f-46d3-92f4-8330c0f7a82b";
-    assertEqual(caminhoDocumento(obra, "3B7F12E69D20BF934327", "Lista Elétrica.docx", "application/octet-stream"), `${obra}/3B7F12E69D20BF934327.docx`, "extensão do nome");
-    assertEqual(caminhoDocumento(obra, "app:4f1c", null, "image/jpeg"), `${obra}/app-4f1c.jpg`, "id do app e extensão pelo mimetype");
-    assertEqual(caminhoDocumento(obra, "../../x", null, "application/pdf"), `${obra}/------x.pdf`, "não sai da pasta da obra");
-    assertEqual(extensaoDoArquivo(null, "application/x-desconhecido"), "bin", "extensão desconhecida");
-    assertEqual([limparNomeArquivo("C:\\notas\\nf 123.pdf"), limparNomeArquivo("  "), limparNomeArquivo(null)], ["nf 123.pdf", null, null], "nome limpo");
+    const project = "7e681ed1-930f-46d3-92f4-8330c0f7a82b";
+    assertEqual(documentPath(project, "3B7F12E69D20BF934327", "Lista Elétrica.docx", "application/octet-stream"), `${project}/3B7F12E69D20BF934327.docx`, "extension from the name");
+    assertEqual(documentPath(project, "app:4f1c", null, "image/jpeg"), `${project}/app-4f1c.jpg`, "app id and extension from the mimetype");
+    assertEqual(documentPath(project, "../../x", null, "application/pdf"), `${project}/------x.pdf`, "doesn't leave the project folder");
+    assertEqual(fileExtension(null, "application/x-desconhecido"), "bin", "unknown extension");
+    assertEqual([cleanFileName("C:\\notas\\nf 123.pdf"), cleanFileName("  "), cleanFileName(null)], ["nf 123.pdf", null, null], "clean name");
   });
 
-  await test(suite, "Word .docx → texto com parágrafos e tabelas; recusa arquivo ilegível ou vazio", () => {
-    const esperado = "Ata da reunião & obra (café)\nComprar rejunte cinza\nItem | Qtd\nRejunte cinza | 6 kg";
-    for (const comprimir of [true, false]) {
-      const docx = zip({ "[Content_Types].xml": "<Types/>", "word/document.xml": DOCUMENTO_XML }, comprimir);
-      assertEqual(docxParaTexto(docx), { texto: esperado, cortado: false }, comprimir ? "deflate" : "sem compressão");
+  await test(suite, "Word .docx → text with paragraphs and tables; rejects unreadable or empty file", () => {
+    const expected = "Ata da reunião & obra (café)\nComprar rejunte cinza\nItem | Qtd\nRejunte cinza | 6 kg";
+    for (const compress of [true, false]) {
+      const docx = zip({ "[Content_Types].xml": "<Types/>", "word/document.xml": DOCUMENT_XML }, compress);
+      assertEqual(docxToText(docx), { text: expected, truncated: false }, compress ? "deflate" : "uncompressed");
     }
-    const motivo = (bytes: Uint8Array) => {
+    const reason = (bytes: Uint8Array) => {
       try {
-        docxParaTexto(bytes);
+        docxToText(bytes);
         return "ok";
       } catch (error) {
-        return error instanceof DocxError ? error.motivo : "outro erro";
+        return error instanceof DocxError ? error.reason : "other error";
       }
     };
-    assertEqual(motivo(new TextEncoder().encode("não é zip")), "ilegivel", "não é zip");
-    assertEqual(motivo(zip({ "xl/workbook.xml": "<x/>" }, true)), "ilegivel", "zip sem documento do Word");
-    assertEqual(motivo(zip({ "word/document.xml": "<w:document><w:body><w:p/></w:body></w:document>" }, true)), "vazio", "vazio");
-    const truncado = zip({ "word/document.xml": DOCUMENTO_XML }, true).slice(0, 40);
-    assertEqual(motivo(truncado), "ilegivel", "zip truncado");
+    assertEqual(reason(new TextEncoder().encode("não é zip")), "unreadable", "not a zip");
+    assertEqual(reason(zip({ "xl/workbook.xml": "<x/>" }, true)), "unreadable", "zip without a Word document");
+    assertEqual(reason(zip({ "word/document.xml": "<w:document><w:body><w:p/></w:body></w:document>" }, true)), "empty", "empty");
+    const truncated = zip({ "word/document.xml": DOCUMENT_XML }, true).slice(0, 40);
+    assertEqual(reason(truncated), "unreadable", "truncated zip");
   });
 
-  await test(suite, "link do Google Sheets: extrai o id e ignora outros links", () => {
+  await test(suite, "Google Sheets link: extracts the id and ignores other links", () => {
     const id = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789";
     assertEqual(extractGoogleSheetsId(`Segue a lista https://docs.google.com/spreadsheets/d/${id}/edit?usp=sharing`), id, "link");
     assertEqual(extractGoogleSheetsId("https://docs.google.com/document/d/abcdefghijklmnopqrstuvwxyz/edit"), null, "Docs");
-    assertEqual(extractGoogleSheetsId("http://docs.google.com.evil.com/spreadsheets/d/xxxxxxxxxxxxxxxxxxxxxxxx"), null, "domínio falso");
-    assertEqual(extractGoogleSheetsId(null), null, "sem texto");
+    assertEqual(extractGoogleSheetsId("http://docs.google.com.evil.com/spreadsheets/d/xxxxxxxxxxxxxxxxxxxxxxxx"), null, "fake domain");
+    assertEqual(extractGoogleSheetsId(null), null, "no text");
   });
 
-  await test(suite, "planilha → texto por aba, sem linhas vazias, em blocos", async () => {
+  await test(suite, "spreadsheet → text per sheet, without empty rows, in chunks", async () => {
     let XLSX: typeof import("xlsx");
-    let planilha: typeof import("../src/lib/materiais/planilha");
+    let spreadsheet: typeof import("../src/lib/materials/spreadsheet");
     try {
       XLSX = await import("xlsx");
-      planilha = await import("../src/lib/materiais/planilha");
+      spreadsheet = await import("../src/lib/materials/spreadsheet");
     } catch {
-      throw new AssertionError("dependência 'xlsx' (SheetJS) não instalada");
+      throw new AssertionError("dependency 'xlsx' (SheetJS) not installed");
     }
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(
@@ -553,90 +553,90 @@ async function offlineSuite(): Promise<void> {
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([[]]), "Vazia");
     const bytes = new Uint8Array(XLSX.write(workbook, { type: "array", bookType: "xlsx" }));
 
-    const texto = planilha.planilhaParaTexto(bytes, { csv: false });
-    assertEqual([texto.abas, texto.linhas, texto.blocos.length], [2, 6, 2], "abas, linhas e blocos");
-    assert(texto.blocos[0]?.includes("### Aba: Elétrica\nLista de materiais - Elétrica") ?? false, "cabeçalho da aba");
-    assert(texto.blocos[0]?.includes("Cabo 2,5mm;m;100;2.5") ?? false, "números crus com ';'");
+    const text = spreadsheet.spreadsheetToText(bytes, { csv: false });
+    assertEqual([text.sheets, text.rows, text.chunks.length], [2, 6, 2], "sheets, rows and chunks");
+    assert(text.chunks[0]?.includes("### Aba: Elétrica\nLista de materiais - Elétrica") ?? false, "sheet header");
+    assert(text.chunks[0]?.includes("Cabo 2,5mm;m;100;2.5") ?? false, "raw numbers with ';'");
 
     const csv = new TextEncoder().encode("Item;Qtd\nCimento CP-II;10\n\n");
-    assertEqual(planilha.planilhaParaTexto(csv, { csv: true }).linhas, 2, "csv");
+    assertEqual(spreadsheet.spreadsheetToText(csv, { csv: true }).rows, 2, "csv");
 
-    const grande = XLSX.utils.book_new();
-    const linhas = Array.from({ length: planilha.MAX_LINHAS + 5 }, (_, i) => [`Item ${i}`, i + 1]);
-    XLSX.utils.book_append_sheet(grande, XLSX.utils.aoa_to_sheet(linhas), "Muitas");
-    let erro = "";
+    const large = XLSX.utils.book_new();
+    const rows = Array.from({ length: spreadsheet.MAX_ROWS + 5 }, (_, i) => [`Item ${i}`, i + 1]);
+    XLSX.utils.book_append_sheet(large, XLSX.utils.aoa_to_sheet(rows), "Muitas");
+    let failure = "";
     try {
-      planilha.planilhaParaTexto(new Uint8Array(XLSX.write(grande, { type: "array", bookType: "xlsx" })), { csv: false });
+      spreadsheet.spreadsheetToText(new Uint8Array(XLSX.write(large, { type: "array", bookType: "xlsx" })), { csv: false });
     } catch (error) {
-      erro = error instanceof planilha.PlanilhaError ? error.motivo : "outro";
+      failure = error instanceof spreadsheet.SpreadsheetError ? error.reason : "other";
     }
-    assertEqual(erro, "grande_demais", "limite de linhas");
+    assertEqual(failure, "too_large", "row limit");
   });
 
-  await test(suite, "webhook: filtra evento, conversa privada e fromMe", () => {
-    assertEqual(parseMessagesUpsert({ event: "connection.update", data: {} }), { kind: "skip", reason: "irrelevant_event" }, "evento");
-    assertEqual(parseMessagesUpsert(upsert({ conversation: "oi" }, { remoteJid: "5511@s.whatsapp.net" })), { kind: "skip", reason: "not_group" }, "conversa privada");
+  await test(suite, "webhook: filters event, private chat and fromMe", () => {
+    assertEqual(parseMessagesUpsert({ event: "connection.update", data: {} }), { kind: "skip", reason: "irrelevant_event" }, "event");
+    assertEqual(parseMessagesUpsert(upsert({ conversation: "oi" }, { remoteJid: "5511@s.whatsapp.net" })), { kind: "skip", reason: "not_group" }, "private chat");
     assertEqual(parseMessagesUpsert(upsert({ conversation: "oi" }, { fromMe: true })), { kind: "skip", reason: "from_me" }, "fromMe");
     assertEqual(
-      parseMessagesUpsert(upsert({ conversation: "oi" }, { fromMe: true }), { aceitarProprias: true }).kind,
+      parseMessagesUpsert(upsert({ conversation: "oi" }, { fromMe: true }), { acceptOwn: true }).kind,
       "message",
-      "fromMe aceito só quando pedido (teste local)",
+      "fromMe accepted only when requested (local test)",
     );
     assertEqual(
-      parseMessagesUpsert(upsert({ conversation: "oi" }, { remoteJid: "5511999999999@s.whatsapp.net", fromMe: true }), { aceitarProprias: true }),
+      parseMessagesUpsert(upsert({ conversation: "oi" }, { remoteJid: "5511999999999@s.whatsapp.net", fromMe: true }), { acceptOwn: true }),
       { kind: "skip", reason: "not_group" },
-      "conversa privada continua ignorada",
+      "private chat still ignored",
     );
-    assertEqual(parseMessagesUpsert("lixo"), { kind: "skip", reason: "invalid_payload" }, "payload inválido");
+    assertEqual(parseMessagesUpsert("lixo"), { kind: "skip", reason: "invalid_payload" }, "invalid payload");
   });
 
-  await test(suite, "webhook: extrai texto, áudio, PDF e planilha", () => {
-    const texto = parseMessagesUpsert(upsert({ extendedTextMessage: { text: "Chegou o porcelanato" } }));
-    assert(texto.kind === "message", "texto deveria ser processado");
+  await test(suite, "webhook: extracts text, audio, PDF and spreadsheet", () => {
+    const text = parseMessagesUpsert(upsert({ extendedTextMessage: { text: "Chegou o porcelanato" } }));
+    assert(text.kind === "message", "text should be processed");
     assertEqual(
-      [texto.groupJid, texto.tipoMidia, texto.text, texto.remetente, texto.media],
-      [GROUP, "texto", "Chegou o porcelanato", "Carlos Pedreiro", null],
-      "texto",
+      [text.groupJid, text.mediaType, text.text, text.sender, text.media],
+      [GROUP, "text", "Chegou o porcelanato", "Carlos Pedreiro", null],
+      "text",
     );
 
     const audio = parseMessagesUpsert(upsert({ audioMessage: { mimetype: "audio/ogg; codecs=opus" } }));
-    assert(audio.kind === "message", "áudio deveria ser processado");
-    assertEqual([audio.tipoMidia, audio.media?.mimeType], ["audio", "audio/ogg; codecs=opus"], "áudio");
+    assert(audio.kind === "message", "audio should be processed");
+    assertEqual([audio.mediaType, audio.media?.mimeType], ["audio", "audio/ogg; codecs=opus"], "audio");
 
     const pdf = parseMessagesUpsert(
       upsert({ documentWithCaptionMessage: { message: { documentMessage: { mimetype: "application/pdf", caption: "NF", fileName: "nf.pdf" } } } })
     );
-    assert(pdf.kind === "message", "PDF deveria ser processado");
-    assertEqual([pdf.tipoMidia, pdf.text], ["documento", "Arquivo: nf.pdf\nNF"], "pdf");
+    assert(pdf.kind === "message", "PDF should be processed");
+    assertEqual([pdf.mediaType, pdf.text], ["document", "Arquivo: nf.pdf\nNF"], "pdf");
 
     const doc = parseMessagesUpsert(upsert({ documentMessage: { mimetype: "application/msword" } }));
-    assertEqual(doc, { kind: "skip", reason: "unsupported_document" }, "doc (Word antigo)");
+    assertEqual(doc, { kind: "skip", reason: "unsupported_document" }, "doc (old Word)");
 
     const docx = parseMessagesUpsert(upsert({ documentMessage: { mimetype: "application/octet-stream", fileName: "Ata.docx" } }));
-    assert(docx.kind === "message", "docx deveria ser processado");
-    assertEqual(docx.media?.mimeType, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "mime do docx");
+    assert(docx.kind === "message", "docx should be processed");
+    assertEqual(docx.media?.mimeType, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx mime");
 
     const xlsx = parseMessagesUpsert(
       upsert({ documentMessage: { mimetype: "application/octet-stream", fileName: "Materiais.xlsx", caption: "lista nova" } }),
     );
-    assert(xlsx.kind === "message", "planilha deveria ser processada");
+    assert(xlsx.kind === "message", "spreadsheet should be processed");
     assertEqual(
-      [xlsx.tipoMidia, xlsx.fileName, xlsx.media?.mimeType],
-      ["documento", "Materiais.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
-      "planilha",
+      [xlsx.mediaType, xlsx.fileName, xlsx.media?.mimeType],
+      ["document", "Materiais.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+      "spreadsheet",
     );
   });
 
-  await test(suite, "código de vínculo do grupo: extrai, normaliza e rejeita ambíguos", () => {
-    assertEqual(extractCodigoVinculo("OBRA-7K2Q9X"), "OBRA-7K2Q9X", "código puro");
-    assertEqual(extractCodigoVinculo("Vinculando: obra-7k2q9x ok"), "OBRA-7K2Q9X", "minúsculas no meio do texto");
-    assertEqual(extractCodigoVinculo("OBRA-7K2Q0X"), null, "0 não faz parte do alfabeto");
-    assertEqual(extractCodigoVinculo("OBRA-7K2Q9XY"), null, "7 caracteres");
-    assertEqual(extractCodigoVinculo("Bom dia"), null, "sem código");
-    assertEqual(extractCodigoVinculo(null), null, "sem texto");
+  await test(suite, "group link code: extracts, normalizes and rejects ambiguous ones", () => {
+    assertEqual(extractLinkCode("OBRA-7K2Q9X"), "OBRA-7K2Q9X", "bare code");
+    assertEqual(extractLinkCode("Vinculando: obra-7k2q9x ok"), "OBRA-7K2Q9X", "lowercase in the middle of the text");
+    assertEqual(extractLinkCode("OBRA-7K2Q0X"), null, "0 is not part of the alphabet");
+    assertEqual(extractLinkCode("OBRA-7K2Q9XY"), null, "7 characters");
+    assertEqual(extractLinkCode("Bom dia"), null, "no code");
+    assertEqual(extractLinkCode(null), null, "no text");
   });
 
-  await test(suite, "parse de valor digitado em pt-BR", () => {
+  await test(suite, "parses a value typed in pt-BR", () => {
     assertEqual(parseDecimalInput("1.250,50"), 1250.5, "1.250,50");
     assertEqual(parseDecimalInput("R$ 80"), 80, "R$ 80");
     assertEqual(parseDecimalInput("99.9"), 99.9, "99.9");
@@ -645,10 +645,10 @@ async function offlineSuite(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Suíte live (Gemini real)
+// Live suite (real Gemini)
 // ---------------------------------------------------------------------------
 
-/** Segunda-feira, 07/12/2026, 10:00 em São Paulo. "sexta" → 2026-12-11. */
+/** Monday, 2026-12-07, 10:00 in São Paulo. "sexta" → 2026-12-11. */
 const REFERENCE_NOW = new Date("2026-12-07T13:00:00.000Z");
 
 interface LiveCase {
@@ -657,86 +657,86 @@ interface LiveCase {
   check: (extraction: Extraction) => void;
 }
 
-/** O único evento da mensagem (falha se vier zero ou mais de um). */
-function unico(e: Extraction): Extraction["eventos"][number] {
-  assertEqual(e.eventos.map((evento) => evento.tipo_evento).length, 1, "quantidade de eventos");
-  const [evento] = e.eventos;
-  assert(evento !== undefined, "evento");
-  return evento;
+/** The message's single event (fails if there are zero or more than one). */
+function single(e: Extraction): Extraction["events"][number] {
+  assertEqual(e.events.map((event) => event.event_type).length, 1, "number of events");
+  const [event] = e.events;
+  assert(event !== undefined, "event");
+  return event;
 }
 
 const LIVE_CASES: LiveCase[] = [
   {
-    name: "ruído → nenhum evento",
+    name: "noise → no event",
     text: "Bom dia pessoal 👍👍",
     check: (e) => {
-      assertEqual(e.eventos, [], "eventos");
-      assertEqual(toEventosExtraidos(e), [], "nada persistível");
+      assertEqual(e.events, [], "events");
+      assertEqual(toExtractedEvents(e), [], "nothing persistable");
     },
   },
   {
-    name: "gargalo com data relativa → pendencia que trava etapa, prazo 2026-12-11",
+    name: "bottleneck with a relative date → task that blocks a stage, due 2026-12-11",
     text: "Pessoal, o gesseiro precisa fechar o forro da sala até sexta, senão o eletricista não consegue passar a fiação.",
     check: (e) => {
-      const evento = unico(e);
-      assertEqual(evento.tipo_evento, "pendencia", "tipo_evento");
-      assert(evento.pendencia !== null, "pendencia preenchida");
-      assertEqual(evento.pendencia.trava_etapa, true, "trava_etapa");
-      assertEqual(evento.pendencia.prazo_data, "2026-12-11", "prazo_data");
-      assert(evento.pendencia.etapa_afetada !== null, "etapa_afetada preenchida");
+      const event = single(e);
+      assertEqual(event.event_type, "task", "event_type");
+      assert(event.task !== null, "task filled");
+      assertEqual(event.task.blocks_stage, true, "blocks_stage");
+      assertEqual(event.task.due_date, "2026-12-11", "due_date");
+      assert(event.task.affected_stage !== null, "affected_stage filled");
     },
   },
   {
-    name: "gasto → R$ 1.250,00 em material",
+    name: "expense → R$ 1.250,00 in material",
     text: "Paguei R$ 1.250,00 de cimento e areia na Casa do Construtor agora há pouco no pix.",
     check: (e) => {
-      const evento = unico(e);
-      assertEqual(evento.tipo_evento, "gasto", "tipo_evento");
-      assert(evento.gasto !== null, "gasto preenchido");
-      assertEqual(evento.gasto.valor_total, 1250, "valor_total");
-      assertEqual(evento.gasto.categoria, "material", "categoria");
+      const event = single(e);
+      assertEqual(event.event_type, "expense", "event_type");
+      assert(event.expense !== null, "expense filled");
+      assertEqual(event.expense.total_amount, 1250, "total_amount");
+      assertEqual(event.expense.category, "material", "category");
     },
   },
   {
-    name: "dois assuntos → gasto de 800 e pendência com a arquiteta",
+    name: "two subjects → 800 expense and task with the architect",
     text: "Comprei o cooktop por 800, mas tô esperando o retorno da arquiteta.",
     check: (e) => {
-      assertEqual(e.eventos.map((evento) => evento.tipo_evento), ["gasto", "pendencia"], "tipos");
-      assertEqual(e.eventos[0]?.gasto?.valor_total, 800, "valor do cooktop");
-      assert(/arquitet/i.test(JSON.stringify(e.eventos[1]?.pendencia)), "pendência cita a arquiteta");
+      assertEqual(e.events.map((event) => event.event_type), ["expense", "task"], "types");
+      assertEqual(e.events[0]?.expense?.total_amount, 800, "cooktop amount");
+      assert(/arquitet/i.test(JSON.stringify(e.events[1]?.task)), "task mentions the architect");
     },
   },
   {
-    name: "uma compra com vários itens → um gasto só",
+    name: "one purchase with several items → a single expense",
     text: "Paguei R$ 640 na Leroy: 10 sacos de argamassa, 2 baldes e uma desempenadeira.",
     check: (e) => {
-      const evento = unico(e);
-      assertEqual(evento.tipo_evento, "gasto", "tipo_evento");
-      assertEqual(evento.gasto?.valor_total, 640, "valor_total");
+      const event = single(e);
+      assertEqual(event.event_type, "expense", "event_type");
+      assertEqual(event.expense?.total_amount, 640, "total_amount");
     },
   },
   {
-    name: "lista em texto → lista_materiais com quantidades",
+    name: "list in text → materials_list with quantities",
     text: "Lista pra hidráulica:\n- 12 barras de tubo PVC 25mm\n- 20 joelhos 90° 25mm\n- 2 registros de gaveta 3/4",
     check: (e) => {
-      const evento = unico(e);
-      assertEqual(evento.tipo_evento, "lista_materiais", "tipo_evento");
-      assert(evento.lista_materiais !== null, "lista preenchida");
-      assertEqual(evento.lista_materiais.itens.map((i) => i.quantidade), [12, 20, 2], "quantidades");
+      const event = single(e);
+      assertEqual(event.event_type, "materials_list", "event_type");
+      assert(event.materials_list !== null, "list filled");
+      assertEqual(event.materials_list.items.map((i) => i.quantity), [12, 20, 2], "quantities");
     },
   },
 ];
 
-const ITEM_GASTO_LIVE = "gasto ligado ao item da lista → sugere o porcelanato 60x60";
+const EXPENSE_ITEM_LIVE = "expense linked to a list item → suggests the 60x60 porcelain tile";
 
 async function liveSuite(live: boolean, requireLive: boolean): Promise<void> {
   const suite = "live";
-  const nomes = [...LIVE_CASES.map((liveCase) => liveCase.name), ITEM_GASTO_LIVE];
+  const names = [...LIVE_CASES.map((liveCase) => liveCase.name), EXPENSE_ITEM_LIVE];
   if (!live || !process.env.GEMINI_API_KEY) {
-    const reason = !live ? "chama o Gemini (pago): rode npm run test:live" : "GEMINI_API_KEY ausente";
-    for (const nome of nomes) {
-      if (requireLive) outcomes.push({ suite, name: nome, status: "fail", detail: reason });
-      else skip(suite, nome, reason);
+    const reason = !live ? "calls Gemini (paid): run npm run test:live" : "GEMINI_API_KEY missing";
+    for (const name of names) {
+      if (requireLive) outcomes.push({ suite, name, status: "fail", detail: reason });
+      else skip(suite, name, reason);
     }
     return;
   }
@@ -752,34 +752,34 @@ async function liveSuite(live: boolean, requireLive: boolean): Promise<void> {
         media: null,
         now: REFERENCE_NOW,
       });
-      // extractEvent já valida com Zod; revalida explicitamente para o relatório.
+      // extractEvent already validates with Zod; revalidate explicitly for the report.
       const reparsed = ExtractionSchema.safeParse(extraction);
       assert(reparsed.success, `schema: ${reparsed.success ? "" : z.prettifyError(reparsed.error)}`);
       try {
         liveCase.check(reparsed.data);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        throw new AssertionError(`${message}\n      saída: ${JSON.stringify(reparsed.data)}`);
+        throw new AssertionError(`${message}\n      output: ${JSON.stringify(reparsed.data)}`);
       }
     });
   }
 
-  await test(suite, ITEM_GASTO_LIVE, async () => {
-    const pendentes = [
-      { id: "cabo", descricao: "Cabo flexível 2,5mm", quantidade: 100, unidade: "m" },
-      { id: "porc60", descricao: "Porcelanato 60x60 acetinado", quantidade: 38, unidade: "m²" },
-      { id: "porc90", descricao: "Porcelanato 90x90 polido", quantidade: 12, unidade: "m²" },
-      { id: "arg", descricao: "Argamassa AC-III", quantidade: 20, unidade: "sc" },
+  await test(suite, EXPENSE_ITEM_LIVE, async () => {
+    const pending = [
+      { id: "cabo", description: "Cabo flexível 2,5mm", quantity: 100, unit: "m" },
+      { id: "porc60", description: "Porcelanato 60x60 acetinado", quantity: 38, unit: "m²" },
+      { id: "porc90", description: "Porcelanato 90x90 polido", quantity: 12, unit: "m²" },
+      { id: "arg", description: "Argamassa AC-III", quantity: 20, unit: "sc" },
     ];
-    const gasto = { descricao: "Porcelanato 60x60, 38 m²", valor_total: 4380.9, fornecedor_ou_recebedor: "Leroy Merlin" };
-    const candidatos = candidatosParaGasto(gasto.descricao, pendentes);
-    const itens = await sugerirItensDoGasto({ ai, model: env.GEMINI_MODEL, gasto, candidatos });
-    assertEqual(itens, ["porc60"], "itens sugeridos");
+    const expense = { description: "Porcelanato 60x60, 38 m²", total_amount: 4380.9, payee: "Leroy Merlin" };
+    const candidates = candidatesForExpense(expense.description, pending);
+    const items = await suggestExpenseItems({ ai, model: env.GEMINI_MODEL, expense, candidates });
+    assertEqual(items, ["porc60"], "suggested items");
   });
 }
 
 // ---------------------------------------------------------------------------
-// Execução e relatório
+// Run and report
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
@@ -793,14 +793,14 @@ async function main(): Promise<void> {
   for (const outcome of outcomes) {
     if (outcome.suite !== currentSuite) {
       currentSuite = outcome.suite;
-      console.log(`\n${currentSuite === "live" ? `Suíte live (Gemini ${process.env.GEMINI_MODEL || "gemini-3.5-flash"})` : "Suíte offline"}`);
+      console.log(`\n${currentSuite === "live" ? `Live suite (Gemini ${process.env.GEMINI_MODEL || "gemini-3.5-flash"})` : "Offline suite"}`);
     }
     const detail = outcome.detail ? `  (${outcome.detail})` : "";
     console.log(`  ${symbol[outcome.status]} ${outcome.name}${detail}`);
   }
 
   const count = (status: Outcome["status"]) => outcomes.filter((o) => o.status === status).length;
-  console.log(`\nResultado: ${count("pass")} passaram, ${count("fail")} falharam, ${count("skip")} ignorados`);
+  console.log(`\nResult: ${count("pass")} passed, ${count("fail")} failed, ${count("skip")} skipped`);
   if (count("fail") > 0) process.exitCode = 1;
 }
 

@@ -3,33 +3,33 @@ import type { z } from "zod";
 import { buildSystemInstruction } from "./prompt";
 import { ExtractionSchema, geminiResponseSchema, type Extraction } from "./schema";
 
-/** Limite de payload inline do Gemini é 20MB por requisição; reservamos margem para texto/instrução. */
+/** Gemini's inline payload limit is 20MB per request; we keep a margin for text/instruction. */
 export const MAX_INLINE_MEDIA_BYTES = 18 * 1024 * 1024;
 
 export interface MediaInput {
-  /** Conteúdo em base64 (sem prefixo `data:`). */
+  /** Base64 content (no `data:` prefix). */
   base64: string;
-  /** Mimetype original informado pela origem (WhatsApp ou upload). */
+  /** Original mimetype reported by the source (WhatsApp or upload). */
   mimeType: string;
 }
 
 export interface ExtractInput {
   ai: GoogleGenAI;
   model: string;
-  /** Texto da mensagem ou legenda da mídia. */
+  /** Message text or media caption. */
   text: string | null;
   media: MediaInput | null;
-  /** Instante de referência para resolver datas relativas. */
+  /** Reference instant for resolving relative dates. */
   now: Date;
 }
 
-/** Remove parâmetros do mimetype (`audio/ogg; codecs=opus` → `audio/ogg`), mantendo o tipo original. */
+/** Strips mimetype parameters (`audio/ogg; codecs=opus` → `audio/ogg`), keeping the original type. */
 export function normalizeMimeType(mimeType: string): string {
   const base = mimeType.split(";")[0];
   return (base ?? mimeType).trim().toLowerCase();
 }
 
-/** Tamanho decodificado aproximado de um base64. */
+/** Approximate decoded size of a base64 string. */
 export function base64ByteLength(base64: string): number {
   const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
   return Math.floor((base64.length * 3) / 4) - padding;
@@ -47,7 +47,7 @@ function buildParts(text: string | null, media: MediaInput | null): Part[] {
   if (media) {
     if (base64ByteLength(media.base64) > MAX_INLINE_MEDIA_BYTES) {
       throw new ExtractionError(
-        `Mídia excede o limite de ${MAX_INLINE_MEDIA_BYTES / (1024 * 1024)}MB para envio inline ao Gemini`,
+        `Media exceeds the ${MAX_INLINE_MEDIA_BYTES / (1024 * 1024)}MB limit for inline upload to Gemini`,
       );
     }
     parts.push({ inlineData: { data: media.base64, mimeType: normalizeMimeType(media.mimeType) } });
@@ -57,7 +57,7 @@ function buildParts(text: string | null, media: MediaInput | null): Part[] {
     parts.push({ text: media ? `Legenda/texto que acompanha a mídia:\n${trimmed}` : trimmed });
   }
   if (parts.length === 0) {
-    throw new ExtractionError("Mensagem sem texto e sem mídia");
+    throw new ExtractionError("Message has no text and no media");
   }
   return parts;
 }
@@ -70,11 +70,11 @@ export interface GenerateJsonInput<T> {
   responseSchema: Schema;
   zodSchema: z.ZodType<T>;
   maxOutputTokens?: number;
-  /** Nome da chamada no log de uso (ex.: "classificação", "lista"). */
-  rotulo: string;
+  /** Call name in the usage log (e.g. "classification", "list"). */
+  label: string;
 }
 
-interface UsoGemini {
+interface GeminiUsage {
   promptTokenCount?: number;
   cachedContentTokenCount?: number;
   candidatesTokenCount?: number;
@@ -82,19 +82,19 @@ interface UsoGemini {
 }
 
 /**
- * Tokens de cada chamada no log do servidor: entrada (e quanto veio do cache), saída e
- * raciocínio. É a base para acompanhar custo; os valores vêm da própria API.
+ * Tokens of each call in the server log: input (and how much came from the cache), output and
+ * thinking. It's the basis for tracking cost; the values come from the API itself.
  */
-function registrarUso(rotulo: string, model: string, uso: UsoGemini | undefined): void {
-  if (uso === undefined) return;
-  const entrada = uso.promptTokenCount ?? 0;
-  const cache = uso.cachedContentTokenCount ?? 0;
+function logUsage(label: string, model: string, usage: GeminiUsage | undefined): void {
+  if (usage === undefined) return;
+  const input = usage.promptTokenCount ?? 0;
+  const cache = usage.cachedContentTokenCount ?? 0;
   console.info(
-    `[gemini] ${rotulo} (${model}): entrada ${entrada}${cache > 0 ? ` (${cache} do cache)` : ""}, saída ${uso.candidatesTokenCount ?? 0}, raciocínio ${uso.thoughtsTokenCount ?? 0}`,
+    `[gemini] ${label} (${model}): input ${input}${cache > 0 ? ` (${cache} cached)` : ""}, output ${usage.candidatesTokenCount ?? 0}, thinking ${usage.thoughtsTokenCount ?? 0}`,
   );
 }
 
-/** Chamada ao Gemini com saída estruturada, sempre validada com Zod antes de ser devolvida. */
+/** Gemini call with structured output, always validated with Zod before being returned. */
 export async function generateJson<T>({
   ai,
   model,
@@ -103,15 +103,15 @@ export async function generateJson<T>({
   responseSchema,
   zodSchema,
   maxOutputTokens,
-  rotulo,
+  label,
 }: GenerateJsonInput<T>): Promise<T> {
   const response = await ai.models.generateContent({
     model,
     contents: [{ role: "user", parts }],
     config: {
       systemInstruction,
-      // Gemini 3: manter a temperatura padrão (valores baixos degradam o raciocínio) e raciocínio curto,
-      // suficiente para classificar e extrair; o nível padrão (alto) deixa a resposta lenta.
+      // Gemini 3: keep the default temperature (low values degrade reasoning) and short thinking,
+      // enough to classify and extract; the default (high) level makes the response slow.
       thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
       responseMimeType: "application/json",
       responseSchema,
@@ -119,25 +119,25 @@ export async function generateJson<T>({
     },
   });
 
-  registrarUso(rotulo, model, response.usageMetadata);
+  logUsage(label, model, response.usageMetadata);
 
   const raw = response.text;
   if (raw === undefined || raw.trim() === "") {
-    const reason = response.candidates?.[0]?.finishReason ?? "desconhecido";
-    throw new ExtractionError(`Gemini retornou resposta vazia (finishReason: ${reason})`);
+    const reason = response.candidates?.[0]?.finishReason ?? "unknown";
+    throw new ExtractionError(`Gemini returned an empty response (finishReason: ${reason})`);
   }
 
   let json: unknown;
   try {
     json = JSON.parse(raw);
   } catch (cause) {
-    const reason = response.candidates?.[0]?.finishReason ?? "desconhecido";
-    throw new ExtractionError(`Gemini retornou JSON inválido (finishReason: ${reason})`, { cause });
+    const reason = response.candidates?.[0]?.finishReason ?? "unknown";
+    throw new ExtractionError(`Gemini returned invalid JSON (finishReason: ${reason})`, { cause });
   }
 
   const parsed = zodSchema.safeParse(json);
   if (!parsed.success) {
-    throw new ExtractionError(`Resposta do Gemini fora do schema: ${parsed.error.message}`, {
+    throw new ExtractionError(`Gemini response does not match the schema: ${parsed.error.message}`, {
       cause: parsed.error,
     });
   }
@@ -145,8 +145,8 @@ export async function generateJson<T>({
 }
 
 /**
- * Classifica e extrai dados estruturados de uma mensagem (texto e/ou mídia) via Gemini.
- * A resposta é sempre validada com Zod antes de ser devolvida.
+ * Classifies and extracts structured data from a message (text and/or media) via Gemini.
+ * The response is always validated with Zod before being returned.
  */
 export async function extractEvent({ ai, model, text, media, now }: ExtractInput): Promise<Extraction> {
   return generateJson({
@@ -157,6 +157,6 @@ export async function extractEvent({ ai, model, text, media, now }: ExtractInput
     responseSchema: geminiResponseSchema,
     zodSchema: ExtractionSchema,
     maxOutputTokens: 32768,
-    rotulo: "classificação",
+    label: "classification",
   });
 }

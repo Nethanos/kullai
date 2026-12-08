@@ -1,15 +1,15 @@
 /**
- * Popula o Supabase LOCAL com uma conta e uma obra de demonstração para explorar a interface.
+ * Populates the LOCAL Supabase with a demo account and project to explore the UI.
  *
  *   npm run seed:local
  *
- * Recusa rodar se SUPABASE_URL não apontar para localhost. Idempotente: se a conta
- * demo já existir, não faz nada.
+ * Refuses to run if SUPABASE_URL does not point to localhost. Idempotent: if the demo
+ * account already exists, it does nothing.
  */
 import { existsSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "../src/lib/db/database.types";
-import { chaveMaterial } from "../src/lib/materiais/chave";
+import { materialMatchKey } from "../src/lib/materials/match-key";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
@@ -21,17 +21,17 @@ async function main(): Promise<void> {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
   const host = url === "" ? "" : new URL(url).hostname;
   if (host !== "127.0.0.1" && host !== "localhost") {
-    throw new Error(`seed:local só roda contra o Supabase local (SUPABASE_URL atual: '${url}')`);
+    throw new Error(`seed:local only runs against the local Supabase (current SUPABASE_URL: '${url}')`);
   }
-  if (serviceKey === "") throw new Error("SUPABASE_SERVICE_ROLE_KEY ausente");
+  if (serviceKey === "") throw new Error("SUPABASE_SERVICE_ROLE_KEY missing");
 
   const db = createClient<Database>(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 
   const { data: existing } = await db.from("profiles").select("id").eq("email", DEMO_EMAIL).limit(1);
   if (existing && existing.length > 0) {
-    const { data: obra } = await db.from("obras").select("id").eq("nome", "Apartamento Pinheiros").limit(1).maybeSingle();
-    if (obra) await seedMateriais(db, obra.id);
-    console.log(`Conta demo já existe: ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
+    const { data: project } = await db.from("projects").select("id").eq("name", "Apartamento Pinheiros").limit(1).maybeSingle();
+    if (project) await seedMaterials(db, project.id);
+    console.log(`Demo account already exists: ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
     return;
   }
 
@@ -39,233 +39,233 @@ async function main(): Promise<void> {
     email: DEMO_EMAIL,
     password: DEMO_PASSWORD,
     email_confirm: true,
-    user_metadata: { nome: "Conta demo" },
+    user_metadata: { name: "Conta demo" },
   });
   if (userError) throw userError;
   const userId = created.user.id;
 
-  const { data: obra, error: obraError } = await db
-    .from("obras")
+  const { data: project, error: projectError } = await db
+    .from("projects")
     .insert({
-      nome: "Apartamento Pinheiros",
-      endereco: "Rua dos Pinheiros, 1000, ap. 52",
-      orcamento_previsto: 180000,
-      data_inicio: "2026-10-05",
-      data_entrega_prevista: "2027-02-26",
+      name: "Apartamento Pinheiros",
+      address: "Rua dos Pinheiros, 1000, ap. 52",
+      planned_budget: 180000,
+      start_date: "2026-10-05",
+      expected_end_date: "2027-02-26",
       created_by: userId,
       whatsapp_group_jid: "120363000000000001@g.us",
-      codigo_vinculo: null,
+      link_code: null,
     })
     .select("id")
     .single();
-  if (obraError) throw obraError;
+  if (projectError) throw projectError;
 
-  const { error: obra2Error } = await db
-    .from("obras")
-    .insert({ nome: "Casa de praia", endereco: "Ubatuba", orcamento_previsto: 60000, created_by: userId });
-  if (obra2Error) throw obra2Error;
+  const { error: project2Error } = await db
+    .from("projects")
+    .insert({ name: "Casa de praia", address: "Ubatuba", planned_budget: 60000, created_by: userId });
+  if (project2Error) throw project2Error;
 
   const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
-  const eventos: Database["public"]["Tables"]["eventos_obra"]["Insert"][] = [
+  const events: Database["public"]["Tables"]["project_events"]["Insert"][] = [
     {
       created_at: hoursAgo(0.4),
-      tipo_midia: "audio",
-      tipo_evento: "pendencia",
-      status: "pendente_revisao",
-      remetente: "Carlos (empreiteiro)",
-      dados_extraidos: {
-        titulo: "Fechar o forro de gesso da sala",
-        responsavel: "Gesseiro",
-        prazo_data: "2026-12-11",
-        trava_etapa: true,
-        etapa_afetada: "Elétrica",
+      media_type: "audio",
+      event_type: "task",
+      status: "pending_review",
+      sender: "Carlos (empreiteiro)",
+      extracted_data: {
+        title: "Fechar o forro de gesso da sala",
+        assignee: "Gesseiro",
+        due_date: "2026-12-11",
+        blocks_stage: true,
+        affected_stage: "Elétrica",
       },
-      texto_original_ou_transcricao:
+      original_text:
         "Pessoal, o gesseiro precisa fechar o forro da sala até sexta, senão o eletricista não consegue passar a fiação.",
     },
     {
       created_at: hoursAgo(2),
-      tipo_midia: "imagem",
-      tipo_evento: "gasto",
-      status: "pendente_revisao",
-      remetente: "Ana (arquiteta)",
-      dados_extraidos: {
-        descricao: "Cimento e areia",
-        valor_total: 1250,
-        categoria: "material",
-        fornecedor_ou_recebedor: "Casa do Construtor",
-        data_pagamento: "2026-12-06",
+      media_type: "image",
+      event_type: "expense",
+      status: "pending_review",
+      sender: "Ana (arquiteta)",
+      extracted_data: {
+        description: "Cimento e areia",
+        total_amount: 1250,
+        category: "material",
+        payee: "Casa do Construtor",
+        paid_on: "2026-12-06",
       },
-      texto_original_ou_transcricao: "Comprovante de PIX de R$ 1.250,00 para Casa do Construtor.",
+      original_text: "Comprovante de PIX de R$ 1.250,00 para Casa do Construtor.",
     },
     {
       created_at: hoursAgo(30),
-      tipo_midia: "texto",
-      tipo_evento: "pendencia",
-      status: "aprovado",
-      remetente: "Carlos (empreiteiro)",
-      dados_extraidos: {
-        titulo: "Impermeabilizar box do banheiro",
-        responsavel: "Carlos",
-        prazo_data: "2026-12-03",
-        trava_etapa: true,
-        etapa_afetada: "Revestimento",
+      media_type: "text",
+      event_type: "task",
+      status: "approved",
+      sender: "Carlos (empreiteiro)",
+      extracted_data: {
+        title: "Impermeabilizar box do banheiro",
+        assignee: "Carlos",
+        due_date: "2026-12-03",
+        blocks_stage: true,
+        affected_stage: "Revestimento",
       },
-      texto_original_ou_transcricao: "Precisa impermeabilizar o box antes de assentar o revestimento.",
+      original_text: "Precisa impermeabilizar o box antes de assentar o revestimento.",
     },
     {
       created_at: hoursAgo(40),
-      tipo_midia: "texto",
-      tipo_evento: "pendencia",
-      status: "aprovado",
-      remetente: "Ana (arquiteta)",
-      dados_extraidos: {
-        titulo: "Escolher metais da cozinha",
-        responsavel: "Proprietário",
-        prazo_data: "2026-12-14",
-        trava_etapa: false,
-        etapa_afetada: null,
+      media_type: "text",
+      event_type: "task",
+      status: "approved",
+      sender: "Ana (arquiteta)",
+      extracted_data: {
+        title: "Escolher metais da cozinha",
+        assignee: "Proprietário",
+        due_date: "2026-12-14",
+        blocks_stage: false,
+        affected_stage: null,
       },
-      texto_original_ou_transcricao: "Precisamos da escolha dos metais da cozinha até dia 14.",
+      original_text: "Precisamos da escolha dos metais da cozinha até dia 14.",
     },
     {
       created_at: hoursAgo(26),
-      tipo_midia: "documento",
-      tipo_evento: "gasto",
-      status: "aprovado",
-      remetente: "Ana (arquiteta)",
-      dados_extraidos: {
-        descricao: "Porcelanato 60x60",
-        valor_total: 4380.9,
-        categoria: "material",
-        fornecedor_ou_recebedor: "Leroy Merlin",
-        data_pagamento: "2026-12-05",
+      media_type: "document",
+      event_type: "expense",
+      status: "approved",
+      sender: "Ana (arquiteta)",
+      extracted_data: {
+        description: "Porcelanato 60x60",
+        total_amount: 4380.9,
+        category: "material",
+        payee: "Leroy Merlin",
+        paid_on: "2026-12-05",
       },
-      texto_original_ou_transcricao: "Nota fiscal do porcelanato.",
+      original_text: "Nota fiscal do porcelanato.",
     },
     {
       created_at: hoursAgo(27),
-      tipo_midia: "texto",
-      tipo_evento: "gasto",
-      status: "aprovado",
-      remetente: "Carlos (empreiteiro)",
-      dados_extraidos: {
-        descricao: "Diária do eletricista",
-        valor_total: 350,
-        categoria: "mao_de_obra",
-        fornecedor_ou_recebedor: "João Eletricista",
-        data_pagamento: null,
+      media_type: "text",
+      event_type: "expense",
+      status: "approved",
+      sender: "Carlos (empreiteiro)",
+      extracted_data: {
+        description: "Diária do eletricista",
+        total_amount: 350,
+        category: "labor",
+        payee: "João Eletricista",
+        paid_on: null,
       },
-      texto_original_ou_transcricao: "Paguei a diária do João, 350.",
+      original_text: "Paguei a diária do João, 350.",
     },
     {
       created_at: hoursAgo(28),
-      tipo_midia: "audio",
-      tipo_evento: "diario",
-      status: "aprovado",
-      remetente: "Carlos (empreiteiro)",
-      dados_extraidos: {
-        ambiente: "Cozinha",
-        avanco_realizado: "Assentamento do piso concluído e rodapé iniciado.",
-        equipe_presente: "Carlos e ajudante",
+      media_type: "audio",
+      event_type: "daily_log",
+      status: "approved",
+      sender: "Carlos (empreiteiro)",
+      extracted_data: {
+        area: "Cozinha",
+        progress: "Assentamento do piso concluído e rodapé iniciado.",
+        crew: "Carlos e ajudante",
       },
-      texto_original_ou_transcricao: "Hoje terminamos o piso da cozinha e começamos o rodapé.",
+      original_text: "Hoje terminamos o piso da cozinha e começamos o rodapé.",
     },
-  ].map((evento, index) => ({ ...evento, obra_id: obra.id, whatsapp_message_id: `seed-${obra.id}-${index}` }));
+  ].map((event, index) => ({ ...event, project_id: project.id, whatsapp_message_id: `seed-${project.id}-${index}` }));
 
-  const { error: eventosError } = await db.from("eventos_obra").insert(eventos);
-  if (eventosError) throw eventosError;
-  await seedMateriais(db, obra.id);
+  const { error: eventsError } = await db.from("project_events").insert(events);
+  if (eventsError) throw eventsError;
+  await seedMaterials(db, project.id);
 
-  console.log(`Seed ok. Entre com ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
+  console.log(`Seed ok. Sign in with ${DEMO_EMAIL} / ${DEMO_PASSWORD}`);
 }
 
 type Db = ReturnType<typeof createClient<Database>>;
 
-/** Lista de materiais aprovada, uma nova versão da planilha na Triagem e um gasto com item sugerido. */
-async function seedMateriais(db: Db, obraId: string): Promise<void> {
-  const { count } = await db.from("materiais").select("id", { count: "exact", head: true }).eq("obra_id", obraId);
+/** Approved materials list, a new spreadsheet version in Triage and an expense with a suggested item. */
+async function seedMaterials(db: Db, projectId: string): Promise<void> {
+  const { count } = await db.from("materials").select("id", { count: "exact", head: true }).eq("project_id", projectId);
   if ((count ?? 0) > 0) return;
 
-  const itens = [
-    { grupo: "Revestimento", descricao: "Porcelanato 60x60 acetinado", unidade: "m²", quantidade: 38, preco_unitario: 109.9, fornecedor: "Leroy Merlin" },
-    { grupo: "Revestimento", descricao: "Argamassa AC-III", unidade: "sc", quantidade: 20, preco_unitario: 42, fornecedor: null },
-    { grupo: "Revestimento", descricao: "Rejunte acrílico cinza", unidade: "kg", quantidade: 6, preco_unitario: 24.5, fornecedor: null },
-    { grupo: "Elétrica", descricao: "Cabo flexível 2,5mm", unidade: "m", quantidade: 200, preco_unitario: 2.6, fornecedor: null },
-    { grupo: "Elétrica", descricao: "Disjuntor 20A", unidade: "un", quantidade: 6, preco_unitario: 18, fornecedor: null },
-    { grupo: "Elétrica", descricao: "Tomada 10A branca", unidade: "un", quantidade: 14, preco_unitario: 12.9, fornecedor: null },
-    { grupo: "Hidráulica", descricao: "Tubo PVC soldável 25mm", unidade: "br", quantidade: 12, preco_unitario: 21, fornecedor: null },
-    { grupo: "Hidráulica", descricao: "Registro de gaveta 3/4", unidade: "un", quantidade: 3, preco_unitario: 64, fornecedor: null },
+  const items = [
+    { section: "Revestimento", description: "Porcelanato 60x60 acetinado", unit: "m²", quantity: 38, unit_price: 109.9, supplier: "Leroy Merlin" },
+    { section: "Revestimento", description: "Argamassa AC-III", unit: "sc", quantity: 20, unit_price: 42, supplier: null },
+    { section: "Revestimento", description: "Rejunte acrílico cinza", unit: "kg", quantity: 6, unit_price: 24.5, supplier: null },
+    { section: "Elétrica", description: "Cabo flexível 2,5mm", unit: "m", quantity: 200, unit_price: 2.6, supplier: null },
+    { section: "Elétrica", description: "Disjuntor 20A", unit: "un", quantity: 6, unit_price: 18, supplier: null },
+    { section: "Elétrica", description: "Tomada 10A branca", unit: "un", quantity: 14, unit_price: 12.9, supplier: null },
+    { section: "Hidráulica", description: "Tubo PVC soldável 25mm", unit: "br", quantity: 12, unit_price: 21, supplier: null },
+    { section: "Hidráulica", description: "Registro de gaveta 3/4", unit: "un", quantity: 3, unit_price: 64, supplier: null },
   ].map((item) => ({
     ...item,
-    obra_id: obraId,
-    chave: chaveMaterial(item),
-    valor_previsto: Math.round(item.quantidade * item.preco_unitario * 100) / 100,
+    project_id: projectId,
+    match_key: materialMatchKey(item),
+    planned_amount: Math.round(item.quantity * item.unit_price * 100) / 100,
   }));
-  const { data: materiais, error } = await db.from("materiais").insert(itens).select("id, descricao");
+  const { data: materials, error } = await db.from("materials").insert(items).select("id, description");
   if (error) throw error;
-  const idDe = (descricao: string) => materiais.find((m) => m.descricao === descricao)?.id ?? "";
+  const idOf = (description: string) => materials.find((m) => m.description === description)?.id ?? "";
 
-  // O porcelanato já foi comprado (gasto aprovado do seed).
-  const { data: gasto } = await db
-    .from("eventos_obra")
+  // The porcelain tile was already purchased (approved expense from the seed).
+  const { data: expense } = await db
+    .from("project_events")
     .select("id")
-    .eq("obra_id", obraId)
-    .eq("tipo_evento", "gasto")
-    .eq("status", "aprovado")
-    .contains("dados_extraidos", { descricao: "Porcelanato 60x60" })
+    .eq("project_id", projectId)
+    .eq("event_type", "expense")
+    .eq("status", "approved")
+    .contains("extracted_data", { description: "Porcelanato 60x60" })
     .limit(1)
     .maybeSingle();
-  if (gasto) {
-    await db.from("gasto_materiais").insert({ evento_id: gasto.id, material_id: idDe("Porcelanato 60x60 acetinado") });
-    await db.from("materiais").update({ comprado: true }).eq("id", idDe("Porcelanato 60x60 acetinado"));
+  if (expense) {
+    await db.from("expense_materials").insert({ event_id: expense.id, material_id: idOf("Porcelanato 60x60 acetinado") });
+    await db.from("materials").update({ purchased: true }).eq("id", idOf("Porcelanato 60x60 acetinado"));
   }
 
-  const agora = Date.now();
-  const { error: eventosError } = await db.from("eventos_obra").insert([
+  const now = Date.now();
+  const { error: eventsError } = await db.from("project_events").insert([
     {
-      obra_id: obraId,
-      whatsapp_message_id: `seed-${obraId}-lista-v2`,
-      created_at: new Date(agora - 20 * 60_000).toISOString(),
-      remetente: "Ana (arquiteta)",
-      tipo_midia: "documento",
-      tipo_evento: "lista_materiais",
-      status: "pendente_revisao",
-      texto_original_ou_transcricao: "Planilha: Materiais apto Pinheiros v2.xlsx (3 abas, 8 itens)\n\nAtualizei a lista com a cotação nova",
-      dados_extraidos: {
-        titulo: "Materiais apto Pinheiros v2",
-        itens: [
-          { grupo: "Revestimento", descricao: "Porcelanato 60x60 acetinado", unidade: "m²", quantidade: 38, preco_unitario: 109.9, valor_total: 4176.2, fornecedor: "Leroy Merlin" },
-          { grupo: "Revestimento", descricao: "Argamassa AC-III", unidade: "sc", quantidade: 24, preco_unitario: 39.9, valor_total: 957.6, fornecedor: null },
-          { grupo: "Revestimento", descricao: "Rejunte acrílico cinza", unidade: "kg", quantidade: 6, preco_unitario: 24.5, valor_total: 147, fornecedor: null },
-          { grupo: "Elétrica", descricao: "Cabo flexível 2,5mm", unidade: "m", quantidade: 200, preco_unitario: 2.6, valor_total: 520, fornecedor: null },
-          { grupo: "Elétrica", descricao: "Disjuntor 20A", unidade: "un", quantidade: 6, preco_unitario: 18, valor_total: 108, fornecedor: null },
-          { grupo: "Elétrica", descricao: "Tomada 10A branca", unidade: "un", quantidade: 14, preco_unitario: 12.9, valor_total: 180.6, fornecedor: null },
-          { grupo: "Elétrica", descricao: "Interruptor simples", unidade: "un", quantidade: 8, preco_unitario: 11.5, valor_total: 92, fornecedor: null },
-          { grupo: "Hidráulica", descricao: "Tubo PVC soldável 25mm", unidade: "br", quantidade: 12, preco_unitario: 21, valor_total: 252, fornecedor: null },
+      project_id: projectId,
+      whatsapp_message_id: `seed-${projectId}-list-v2`,
+      created_at: new Date(now - 20 * 60_000).toISOString(),
+      sender: "Ana (arquiteta)",
+      media_type: "document",
+      event_type: "materials_list",
+      status: "pending_review",
+      original_text: "Planilha: Materiais apto Pinheiros v2.xlsx (3 abas, 8 itens)\n\nAtualizei a lista com a cotação nova",
+      extracted_data: {
+        title: "Materiais apto Pinheiros v2",
+        items: [
+          { section: "Revestimento", description: "Porcelanato 60x60 acetinado", unit: "m²", quantity: 38, unit_price: 109.9, total_amount: 4176.2, supplier: "Leroy Merlin" },
+          { section: "Revestimento", description: "Argamassa AC-III", unit: "sc", quantity: 24, unit_price: 39.9, total_amount: 957.6, supplier: null },
+          { section: "Revestimento", description: "Rejunte acrílico cinza", unit: "kg", quantity: 6, unit_price: 24.5, total_amount: 147, supplier: null },
+          { section: "Elétrica", description: "Cabo flexível 2,5mm", unit: "m", quantity: 200, unit_price: 2.6, total_amount: 520, supplier: null },
+          { section: "Elétrica", description: "Disjuntor 20A", unit: "un", quantity: 6, unit_price: 18, total_amount: 108, supplier: null },
+          { section: "Elétrica", description: "Tomada 10A branca", unit: "un", quantity: 14, unit_price: 12.9, total_amount: 180.6, supplier: null },
+          { section: "Elétrica", description: "Interruptor simples", unit: "un", quantity: 8, unit_price: 11.5, total_amount: 92, supplier: null },
+          { section: "Hidráulica", description: "Tubo PVC soldável 25mm", unit: "br", quantity: 12, unit_price: 21, total_amount: 252, supplier: null },
         ],
       },
     },
     {
-      obra_id: obraId,
-      whatsapp_message_id: `seed-${obraId}-gasto-argamassa`,
-      created_at: new Date(agora - 5 * 60_000).toISOString(),
-      remetente: "Carlos (empreiteiro)",
-      tipo_midia: "imagem",
-      tipo_evento: "gasto",
-      status: "pendente_revisao",
-      texto_original_ou_transcricao: "Nota da Casa do Construtor: 20 sacos de argamassa AC-III, total R$ 798,00.",
-      dados_extraidos: {
-        descricao: "Argamassa AC-III, 20 sacos",
-        valor_total: 798,
-        categoria: "material",
-        fornecedor_ou_recebedor: "Casa do Construtor",
-        data_pagamento: "2026-12-06",
-        itens_sugeridos: [idDe("Argamassa AC-III")],
+      project_id: projectId,
+      whatsapp_message_id: `seed-${projectId}-expense-mortar`,
+      created_at: new Date(now - 5 * 60_000).toISOString(),
+      sender: "Carlos (empreiteiro)",
+      media_type: "image",
+      event_type: "expense",
+      status: "pending_review",
+      original_text: "Nota da Casa do Construtor: 20 sacos de argamassa AC-III, total R$ 798,00.",
+      extracted_data: {
+        description: "Argamassa AC-III, 20 sacos",
+        total_amount: 798,
+        category: "material",
+        payee: "Casa do Construtor",
+        paid_on: "2026-12-06",
+        suggested_material_ids: [idOf("Argamassa AC-III")],
       },
     },
   ]);
-  if (eventosError) throw eventosError;
+  if (eventsError) throw eventsError;
 }
 
 main().catch((error: unknown) => {

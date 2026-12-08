@@ -55,12 +55,12 @@ CREATE INDEX idx_eventos_obra_tipo ON eventos_obra(tipo_evento);
    - Mídia (`audioMessage`, `imageMessage`, `documentMessage`): requisitar base64 via `POST ${EVOLUTION_API_URL}/chat/getBase64FromMediaMessage/${EVOLUTION_INSTANCE}` e anexar como `inlineData` preservando o `mimetype` original.
 3. Invocar `gemini-2.5-flash` (`temperature: 0.1`) injetando `new Date().toISOString()` na `systemInstruction` para resolução determinística de datas relativas.
 4. Aplicar `responseSchema` estrito:
-   - `tipo_evento`: `'pendencia' | 'gasto' | 'diario' | 'ignorar'`
+   - `event_type`: `'task' | 'expense' | 'daily_log' | 'ignore'`
    - `transcricao_ou_resumo`: `string`
-   - `pendencia`: `{ titulo: string, responsavel: string, prazo_data: string | null, trava_etapa: boolean, etapa_afetada: string | null } | null`
-   - `gasto`: `{ descricao: string, valor_total: number, categoria: 'material' | 'mao_de_obra' | 'taxa_frete' | 'outros', fornecedor_ou_recebedor: string | null, data_pagamento: string | null } | null`
-   - `diario`: `{ ambiente: string, avanco_realizado: string, equipe_presente: string | null } | null`
-5. Se `tipo_evento === 'ignorar'`, encerrar com `{ status: 'filtered' }`. Caso contrário, inserir em `eventos_obra` com `status = 'pendente_revisao'`.
+   - `task`: `{ titulo: string, responsavel: string, prazo_data: string | null, trava_etapa: boolean, etapa_afetada: string | null } | null`
+   - `expense`: `{ description: string, total_amount: number, category: 'material' | 'labor' | 'fees_shipping' | 'other', payee: string | null, paid_on: string | null } | null`
+   - `daily_log`: `{ ambiente: string, avanco_realizado: string, equipe_presente: string | null } | null`
+5. Se `event_type === 'ignore'`, encerrar com `{ status: 'filtered' }`. Caso contrário, inserir em `project_events` com `status = 'pendente_revisao'`.
 
 ### 5.2. Endpoint de Harness Local: `POST /api/harness/simulate`
 Criar uma rota protegida (apenas `NODE_ENV === 'development'`) que aceita `FormData` (texto + arquivo opcional de áudio/imagem/PDF) e executa exatamente a mesma função core de extração e persistência do webhook, permitindo validar o pipeline sem dependência da Evolution API.
@@ -72,15 +72,15 @@ Configurar `manifest.json` e layout mobile-first (`max-w-md mx-auto`) com navega
 
 1. **`/` (Triagem / Inbox):**
    - Lista registros com `status = 'pendente_revisao'` ordenados por `created_at DESC`.
-   - Permite edição inline rápida dos campos críticos de `dados_extraidos` (valor, título, prazo) antes da confirmação.
+   - Permite edição inline rápida dos campos críticos de `extracted_data` (valor, título, prazo) antes da confirmação.
    - Ações: **Aprovar** (`status = 'aprovado'`) e **Descartar** (`status = 'descartado'`).
 2. **`/gargalos` (Bloqueios & Prazos):**
-   - Lista registros com `status = 'aprovado'` e `tipo_evento = 'pendencia'`.
+   - Lista registros com `status = 'aprovado'` e `event_type = 'task'`.
    - Priorizar no topo itens com `trava_etapa === true` (destaque visual de alerta) e ordenar por `prazo_data ASC`.
    - Checkbox para alternar `concluido` (`true`/`false`).
 3. **`/financeiro` (Custos & Diário):**
    - Cabeçalho com totalizadores calculados em tempo real a partir dos gastos aprovados (Total Geral, Material, Mão de Obra).
-   - Feed cronológico unificado exibindo gastos aprovados e registros de `diario` com badge de ambiente.
+   - Feed cronológico unificado exibindo gastos aprovados e registros de `daily_log` com badge de ambiente.
 
 ---
 

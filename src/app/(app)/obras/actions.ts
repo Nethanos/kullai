@@ -5,24 +5,24 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getAppEnv } from "@/env";
 import {
-  ObraInputSchema,
-  aceitarConvite,
-  atualizarObra,
-  criarConvite,
-  criarObra,
-  regenerarCodigoVinculo,
-  removerMembro,
-  revogarConvite,
-  setAprovacaoAutomatica,
-  setStatusObra,
-  type ObraInput,
-} from "@/lib/db/obras";
-import { TIPOS_EVENTO } from "@/lib/extraction/constants";
+  ProjectInputSchema,
+  acceptInvite,
+  updateProject,
+  createInvite,
+  createProject,
+  regenerateLinkCode,
+  removeMember,
+  revokeInvite,
+  setAutoApproveTypes,
+  setProjectStatus,
+  type ProjectInput,
+} from "@/lib/db/projects";
+import { EVENT_TYPES } from "@/lib/extraction/constants";
 import { parseDecimalInput } from "@/lib/format";
 import { requireUser } from "@/lib/supabase/server";
 
-export type ObraActionState = { error: string | null; ok?: boolean };
-export type ConviteActionState = { error: string | null; link: string | null };
+export type ProjectActionState = { error: string | null; ok?: boolean };
+export type InviteActionState = { error: string | null; link: string | null };
 
 const IdSchema = z.uuid();
 
@@ -33,144 +33,144 @@ function field(form: FormData, key: string): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
-type ParsedObra = { ok: true; input: ObraInput } | { ok: false; error: string };
+type ParsedProject = { ok: true; input: ProjectInput } | { ok: false; error: string };
 
-function parseObraForm(form: FormData): ParsedObra {
-  const rawOrcamento = field(form, "orcamento_previsto");
-  const orcamento = rawOrcamento === null ? null : parseDecimalInput(rawOrcamento);
-  if (rawOrcamento !== null && orcamento === null) {
+function parseProjectForm(form: FormData): ParsedProject {
+  const rawBudget = field(form, "planned_budget");
+  const budget = rawBudget === null ? null : parseDecimalInput(rawBudget);
+  if (rawBudget !== null && budget === null) {
     return { ok: false, error: "Orçamento inválido. Use apenas números, ex.: 150000,00." };
   }
-  const parsed = ObraInputSchema.safeParse({
-    nome: field(form, "nome") ?? "",
-    endereco: field(form, "endereco"),
-    orcamento_previsto: orcamento,
-    data_inicio: field(form, "data_inicio"),
-    data_entrega_prevista: field(form, "data_entrega_prevista"),
+  const parsed = ProjectInputSchema.safeParse({
+    name: field(form, "name") ?? "",
+    address: field(form, "address"),
+    planned_budget: budget,
+    start_date: field(form, "start_date"),
+    expected_end_date: field(form, "expected_end_date"),
   });
   return parsed.success
     ? { ok: true, input: parsed.data }
     : { ok: false, error: parsed.error.issues[0]?.message ?? "Revise os dados da obra." };
 }
 
-function revalidateObra(obraId: string): void {
+function revalidateProject(projectId: string): void {
   revalidatePath("/obras");
-  revalidatePath(`/obras/${obraId}`, "layout");
+  revalidatePath(`/obras/${projectId}`, "layout");
 }
 
-const SEM_PERMISSAO = "Só o dono da obra pode fazer isso.";
+const NOT_ALLOWED = "Só o dono da obra pode fazer isso.";
 
-export async function criarObraAction(_prev: ObraActionState, form: FormData): Promise<ObraActionState> {
+export async function createProjectAction(_prev: ProjectActionState, form: FormData): Promise<ProjectActionState> {
   const { db } = await requireUser();
-  const parsed = parseObraForm(form);
+  const parsed = parseProjectForm(form);
   if (!parsed.ok) return { error: parsed.error };
 
-  const obraId = await criarObra(db, parsed.input);
+  const projectId = await createProject(db, parsed.input);
   revalidatePath("/obras");
-  redirect(`/obras/${obraId}/configuracoes`);
+  redirect(`/obras/${projectId}/configuracoes`);
 }
 
-export async function atualizarObraAction(_prev: ObraActionState, form: FormData): Promise<ObraActionState> {
+export async function updateProjectAction(_prev: ProjectActionState, form: FormData): Promise<ProjectActionState> {
   const { db } = await requireUser();
-  const obraId = IdSchema.safeParse(form.get("obraId"));
-  if (!obraId.success) return { error: "Obra inválida." };
-  const parsed = parseObraForm(form);
+  const projectId = IdSchema.safeParse(form.get("projectId"));
+  if (!projectId.success) return { error: "Obra inválida." };
+  const parsed = parseProjectForm(form);
   if (!parsed.ok) return { error: parsed.error };
 
-  const updated = await atualizarObra(db, obraId.data, parsed.input);
-  revalidateObra(obraId.data);
-  return updated ? { error: null, ok: true } : { error: SEM_PERMISSAO };
+  const updated = await updateProject(db, projectId.data, parsed.input);
+  revalidateProject(projectId.data);
+  return updated ? { error: null, ok: true } : { error: NOT_ALLOWED };
 }
 
-export async function salvarAprovacaoAutomaticaAction(_prev: ObraActionState, form: FormData): Promise<ObraActionState> {
+export async function saveAutoApprovalAction(_prev: ProjectActionState, form: FormData): Promise<ProjectActionState> {
   const { db } = await requireUser();
-  const obraId = IdSchema.safeParse(form.get("obraId"));
-  if (!obraId.success) return { error: "Obra inválida." };
-  const tipos = z.array(z.enum(TIPOS_EVENTO)).safeParse(form.getAll("tipos"));
-  if (!tipos.success) return { error: "Opção inválida. Atualize a página e tente de novo." };
+  const projectId = IdSchema.safeParse(form.get("projectId"));
+  if (!projectId.success) return { error: "Obra inválida." };
+  const types = z.array(z.enum(EVENT_TYPES)).safeParse(form.getAll("types"));
+  if (!types.success) return { error: "Opção inválida. Atualize a página e tente de novo." };
 
-  const updated = await setAprovacaoAutomatica(db, obraId.data, tipos.data);
-  revalidateObra(obraId.data);
-  return updated ? { error: null, ok: true } : { error: SEM_PERMISSAO };
+  const updated = await setAutoApproveTypes(db, projectId.data, types.data);
+  revalidateProject(projectId.data);
+  return updated ? { error: null, ok: true } : { error: NOT_ALLOWED };
 }
 
-export async function alterarStatusObraAction(obraId: string, status: "ativa" | "arquivada"): Promise<ObraActionState> {
+export async function changeProjectStatusAction(projectId: string, status: "active" | "archived"): Promise<ProjectActionState> {
   const { db } = await requireUser();
-  const id = IdSchema.safeParse(obraId);
+  const id = IdSchema.safeParse(projectId);
   if (!id.success) return { error: "Obra inválida." };
-  const updated = await setStatusObra(db, id.data, status);
-  revalidateObra(id.data);
-  return updated ? { error: null, ok: true } : { error: SEM_PERMISSAO };
+  const updated = await setProjectStatus(db, id.data, status);
+  revalidateProject(id.data);
+  return updated ? { error: null, ok: true } : { error: NOT_ALLOWED };
 }
 
-export async function regenerarCodigoAction(obraId: string): Promise<ObraActionState> {
+export async function regenerateLinkCodeAction(projectId: string): Promise<ProjectActionState> {
   const { db } = await requireUser();
-  const id = IdSchema.safeParse(obraId);
+  const id = IdSchema.safeParse(projectId);
   if (!id.success) return { error: "Obra inválida." };
   try {
-    await regenerarCodigoVinculo(db, id.data);
+    await regenerateLinkCode(db, id.data);
   } catch {
-    return { error: SEM_PERMISSAO };
+    return { error: NOT_ALLOWED };
   }
-  revalidateObra(id.data);
+  revalidateProject(id.data);
   return { error: null, ok: true };
 }
 
-export async function gerarConviteAction(_prev: ConviteActionState, form: FormData): Promise<ConviteActionState> {
+export async function createInviteAction(_prev: InviteActionState, form: FormData): Promise<InviteActionState> {
   const { db } = await requireUser();
-  const obraId = IdSchema.safeParse(form.get("obraId"));
-  if (!obraId.success) return { error: "Obra inválida.", link: null };
+  const projectId = IdSchema.safeParse(form.get("projectId"));
+  if (!projectId.success) return { error: "Obra inválida.", link: null };
   try {
-    const token = await criarConvite(db, obraId.data);
-    revalidateObra(obraId.data);
+    const token = await createInvite(db, projectId.data);
+    revalidateProject(projectId.data);
     return { error: null, link: `${getAppEnv().SITE_URL}/convite/${token}` };
   } catch {
-    return { error: SEM_PERMISSAO, link: null };
+    return { error: NOT_ALLOWED, link: null };
   }
 }
 
-export async function revogarConviteAction(obraId: string, conviteId: string): Promise<ObraActionState> {
+export async function revokeInviteAction(projectId: string, inviteId: string): Promise<ProjectActionState> {
   const { db } = await requireUser();
-  const ids = z.object({ obraId: IdSchema, conviteId: IdSchema }).safeParse({ obraId, conviteId });
+  const ids = z.object({ projectId: IdSchema, inviteId: IdSchema }).safeParse({ projectId, inviteId });
   if (!ids.success) return { error: "Convite inválido." };
-  const removed = await revogarConvite(db, ids.data.obraId, ids.data.conviteId);
-  revalidateObra(ids.data.obraId);
-  return removed ? { error: null, ok: true } : { error: SEM_PERMISSAO };
+  const removed = await revokeInvite(db, ids.data.projectId, ids.data.inviteId);
+  revalidateProject(ids.data.projectId);
+  return removed ? { error: null, ok: true } : { error: NOT_ALLOWED };
 }
 
-export async function removerMembroAction(obraId: string, userId: string): Promise<ObraActionState> {
+export async function removeMemberAction(projectId: string, userId: string): Promise<ProjectActionState> {
   const { db } = await requireUser();
-  const ids = z.object({ obraId: IdSchema, userId: IdSchema }).safeParse({ obraId, userId });
+  const ids = z.object({ projectId: IdSchema, userId: IdSchema }).safeParse({ projectId, userId });
   if (!ids.success) return { error: "Membro inválido." };
-  const removed = await removerMembro(db, ids.data.obraId, ids.data.userId);
-  revalidateObra(ids.data.obraId);
-  return removed ? { error: null, ok: true } : { error: SEM_PERMISSAO };
+  const removed = await removeMember(db, ids.data.projectId, ids.data.userId);
+  revalidateProject(ids.data.projectId);
+  return removed ? { error: null, ok: true } : { error: NOT_ALLOWED };
 }
 
-export async function sairDaObraAction(obraId: string): Promise<ObraActionState> {
+export async function leaveProjectAction(projectId: string): Promise<ProjectActionState> {
   const { db, user } = await requireUser();
-  const id = IdSchema.safeParse(obraId);
+  const id = IdSchema.safeParse(projectId);
   if (!id.success) return { error: "Obra inválida." };
-  const removed = await removerMembro(db, id.data, user.id);
+  const removed = await removeMember(db, id.data, user.id);
   if (!removed) return { error: "O dono não pode sair da própria obra." };
   revalidatePath("/obras");
   redirect("/obras");
 }
 
-const MOTIVO_CONVITE = {
-  convite_invalido: "Este convite não existe. Peça um novo link ao dono da obra.",
-  convite_usado: "Este convite já foi usado por outra pessoa. Peça um novo link ao dono da obra.",
-  convite_expirado: "Este convite expirou. Peça um novo link ao dono da obra.",
+const INVITE_ERROR = {
+  invite_invalid: "Este convite não existe. Peça um novo link ao dono da obra.",
+  invite_used: "Este convite já foi usado por outra pessoa. Peça um novo link ao dono da obra.",
+  invite_expired: "Este convite expirou. Peça um novo link ao dono da obra.",
 } as const;
 
-export async function aceitarConviteAction(_prev: ObraActionState, form: FormData): Promise<ObraActionState> {
+export async function acceptInviteAction(_prev: ProjectActionState, form: FormData): Promise<ProjectActionState> {
   const { db } = await requireUser();
   const token = field(form, "token");
-  if (token === null) return { error: MOTIVO_CONVITE.convite_invalido };
+  if (token === null) return { error: INVITE_ERROR.invite_invalid };
 
-  const result = await aceitarConvite(db, token);
-  if (!result.ok) return { error: MOTIVO_CONVITE[result.motivo] };
+  const result = await acceptInvite(db, token);
+  if (!result.ok) return { error: INVITE_ERROR[result.reason] };
 
   revalidatePath("/obras");
-  redirect(`/obras/${result.obraId}`);
+  redirect(`/obras/${result.projectId}`);
 }

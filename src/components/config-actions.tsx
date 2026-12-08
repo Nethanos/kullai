@@ -2,7 +2,7 @@
 
 import { useActionState, useState, useTransition } from "react";
 import { Check, Copy, LoaderCircle, Link2 } from "lucide-react";
-import type { ConviteActionState, ObraActionState } from "@/app/(app)/obras/actions";
+import type { InviteActionState, ProjectActionState } from "@/app/(app)/obras/actions";
 
 export function CopyButton({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
@@ -22,22 +22,22 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
   );
 }
 
-/** Botão para ação com confirmação. `action` deve ser uma Server Action já vinculada aos ids. */
+/** Button for an action that needs confirmation. `action` must be a Server Action already bound to the ids. */
 export function ConfirmActionButton({
   action,
   label,
   confirmText,
-  variant = "neutro",
+  variant = "neutral",
 }: {
-  action: () => Promise<ObraActionState>;
+  action: () => Promise<ProjectActionState>;
   label: string;
   confirmText: string;
-  variant?: "neutro" | "perigo";
+  variant?: "neutral" | "danger";
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const tone =
-    variant === "perigo"
+    variant === "danger"
       ? "border-interdicao/40 text-interdicao hover:border-interdicao"
       : "border-linha text-grafite hover:border-grafite";
 
@@ -68,21 +68,21 @@ export function ConfirmActionButton({
   );
 }
 
-const CONVITE_INICIAL: ConviteActionState = { error: null, link: null };
+const INVITE_INITIAL: InviteActionState = { error: null, link: null };
 
-export function ConviteGenerator({
-  obraId,
+export function InviteGenerator({
+  projectId,
   action,
 }: {
-  obraId: string;
-  action: (state: ConviteActionState, form: FormData) => Promise<ConviteActionState>;
+  projectId: string;
+  action: (state: InviteActionState, form: FormData) => Promise<InviteActionState>;
 }) {
-  const [state, formAction, pending] = useActionState(action, CONVITE_INICIAL);
+  const [state, formAction, pending] = useActionState(action, INVITE_INITIAL);
 
   return (
     <div>
       <form action={formAction}>
-        <input type="hidden" name="obraId" value={obraId} />
+        <input type="hidden" name="projectId" value={projectId} />
         <button
           type="submit"
           disabled={pending}

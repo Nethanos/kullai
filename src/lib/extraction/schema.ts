@@ -1,30 +1,30 @@
 import { Type, type Schema } from "@google/genai";
 import { z } from "zod";
-import { CATEGORIAS_GASTO, MAX_EVENTOS_POR_MENSAGEM, TIPOS_EVENTO } from "./constants";
+import { EVENT_TYPES, EXPENSE_CATEGORIES, MAX_EVENTS_PER_MESSAGE } from "./constants";
 
 export * from "./constants";
 
 /**
- * Contrato da saída estruturada da IA.
+ * Contract for the AI's structured output.
  *
- * Duas representações do mesmo contrato:
- *  - `geminiResponseSchema`: enviado ao Gemini como `responseSchema` (restringe a geração);
- *  - `ExtractionSchema` (Zod): valida a resposta recebida antes de qualquer persistência.
- * `scripts/test-extraction.ts` verifica que ambas declaram os mesmos campos e enums.
+ * Two representations of the same contract:
+ *  - `geminiResponseSchema`: sent to Gemini as `responseSchema` (constrains generation);
+ *  - `ExtractionSchema` (Zod): validates the received response before any persistence.
+ * `scripts/test-extraction.ts` checks that both declare the same fields and enums.
  */
 
 const ISO_DATETIME_PREFIX = /^(\d{4}-\d{2}-\d{2})T/;
 
-/** String obrigatória e não vazia. */
+/** Required, non-empty string. */
 const requiredText = z.string().trim().min(1);
 
-/** String opcional: vazio/whitespace vira `null`. */
+/** Optional string: empty/whitespace becomes `null`. */
 const optionalText = z.preprocess(
   (value) => (typeof value === "string" && value.trim() === "" ? null : value),
   z.string().trim().nullable(),
 );
 
-/** Data `YYYY-MM-DD` opcional. Aceita datetime ISO (usa só a parte da data) e vazio → `null`. */
+/** Optional `YYYY-MM-DD` date. Accepts an ISO datetime (uses only the date part); empty → `null`. */
 const optionalIsoDate = z.preprocess((value) => {
   if (typeof value !== "string") return value;
   const trimmed = value.trim();
@@ -33,159 +33,159 @@ const optionalIsoDate = z.preprocess((value) => {
   return match ? match[1] : trimmed;
 }, z.iso.date().nullable());
 
-export const PendenciaSchema = z.object({
-  titulo: requiredText,
-  responsavel: requiredText,
-  prazo_data: optionalIsoDate,
-  trava_etapa: z.boolean(),
-  etapa_afetada: optionalText,
+export const TaskSchema = z.object({
+  title: requiredText,
+  assignee: requiredText,
+  due_date: optionalIsoDate,
+  blocks_stage: z.boolean(),
+  affected_stage: optionalText,
 });
 
-const GastoBaseSchema = z.object({
-  descricao: requiredText,
-  valor_total: z.number().finite().positive(),
-  categoria: z.enum(CATEGORIAS_GASTO),
-  fornecedor_ou_recebedor: optionalText,
-  data_pagamento: optionalIsoDate,
+const ExpenseBaseSchema = z.object({
+  description: requiredText,
+  total_amount: z.number().finite().positive(),
+  category: z.enum(EXPENSE_CATEGORIES),
+  payee: optionalText,
+  paid_on: optionalIsoDate,
 });
 
-/** Gasto persistido. `itens_sugeridos`: ids de `materiais` que a IA (ou o revisor) ligou ao gasto. */
-export const GastoSchema = GastoBaseSchema.extend({
-  itens_sugeridos: z.array(z.uuid()).default([]),
+/** Persisted expense. `suggested_material_ids`: ids of `materials` the AI (or the reviewer) linked to the expense. */
+export const ExpenseSchema = ExpenseBaseSchema.extend({
+  suggested_material_ids: z.array(z.uuid()).default([]),
 });
 
-/** Gasto como sai da classificação. Os itens da lista são sugeridos depois, à parte (`itens-gasto.ts`). */
-export const GastoIASchema = GastoBaseSchema;
+/** Expense as it comes out of classification. List items are suggested later, separately (`expense-items.ts`). */
+export const ExpenseAISchema = ExpenseBaseSchema;
 
 const optionalNonNegative = z.preprocess(
   (value) => (value === "" ? null : value),
   z.number().finite().nonnegative().nullable(),
 );
 
-/** Item de uma lista de materiais/orçamento. */
-export const ItemListaSchema = z.object({
-  grupo: optionalText,
-  descricao: requiredText,
-  unidade: optionalText,
-  quantidade: z.preprocess((value) => (value === 0 || value === "" ? null : value), z.number().finite().positive().nullable()),
-  preco_unitario: optionalNonNegative,
-  valor_total: optionalNonNegative,
-  fornecedor: optionalText,
+/** Item of a materials list/budget. */
+export const ListItemSchema = z.object({
+  section: optionalText,
+  description: requiredText,
+  unit: optionalText,
+  quantity: z.preprocess((value) => (value === 0 || value === "" ? null : value), z.number().finite().positive().nullable()),
+  unit_price: optionalNonNegative,
+  total_amount: optionalNonNegative,
+  supplier: optionalText,
 });
 
-/** Lista como sai da IA (pode vir vazia quando o arquivo não é uma lista de materiais). */
-export const ListaMateriaisIASchema = z.object({
-  titulo: requiredText,
-  itens: z.array(ItemListaSchema),
+/** List as it comes out of the AI (may be empty when the file is not a materials list). */
+export const MaterialsListAISchema = z.object({
+  title: requiredText,
+  items: z.array(ListItemSchema),
 });
 
-/** Lista persistida em `dados_extraidos` de um evento `lista_materiais`. */
-export const ListaMateriaisSchema = ListaMateriaisIASchema.extend({
-  itens: z.array(ItemListaSchema).min(1),
+/** List persisted in `extracted_data` of a `materials_list` event. */
+export const MaterialsListSchema = MaterialsListAISchema.extend({
+  items: z.array(ListItemSchema).min(1),
 });
 
-export const DiarioSchema = z.object({
-  ambiente: requiredText,
-  avanco_realizado: requiredText,
-  equipe_presente: optionalText,
+export const DailyLogSchema = z.object({
+  area: requiredText,
+  progress: requiredText,
+  crew: optionalText,
 });
 
-export type Pendencia = z.infer<typeof PendenciaSchema>;
-export type Gasto = z.infer<typeof GastoSchema>;
-export type ItemLista = z.infer<typeof ItemListaSchema>;
-export type ListaMateriais = z.infer<typeof ListaMateriaisSchema>;
-export type Diario = z.infer<typeof DiarioSchema>;
+export type Task = z.infer<typeof TaskSchema>;
+export type Expense = z.infer<typeof ExpenseSchema>;
+export type ListItem = z.infer<typeof ListItemSchema>;
+export type MaterialsList = z.infer<typeof MaterialsListSchema>;
+export type DailyLog = z.infer<typeof DailyLogSchema>;
 
-/** Um evento da mensagem, shape bruto (sem regras de consistência entre campos). */
-export const EventoIAObjectSchema = z.object({
-  tipo_evento: z.enum(TIPOS_EVENTO),
-  pendencia: PendenciaSchema.nullable(),
-  gasto: GastoIASchema.nullable(),
-  diario: DiarioSchema.nullable(),
-  lista_materiais: ListaMateriaisIASchema.nullable(),
+/** One event of the message, raw shape (no cross-field consistency rules). */
+export const AIEventObjectSchema = z.object({
+  event_type: z.enum(EVENT_TYPES),
+  task: TaskSchema.nullable(),
+  expense: ExpenseAISchema.nullable(),
+  daily_log: DailyLogSchema.nullable(),
+  materials_list: MaterialsListAISchema.nullable(),
 });
 
-/** Evento validado: o objeto correspondente a `tipo_evento` é obrigatório. */
-export const EventoIASchema = EventoIAObjectSchema.superRefine((value, ctx) => {
-  if (value[value.tipo_evento] === null) {
+/** Validated event: the object matching `event_type` is required. */
+export const AIEventSchema = AIEventObjectSchema.superRefine((value, ctx) => {
+  if (value[value.event_type] === null) {
     ctx.addIssue({
       code: "custom",
-      path: [value.tipo_evento],
-      message: `tipo_evento '${value.tipo_evento}' exige o objeto '${value.tipo_evento}' preenchido`,
+      path: [value.event_type],
+      message: `event_type '${value.event_type}' requires the '${value.event_type}' object to be filled`,
     });
   }
 });
 
 /**
- * Saída da IA para uma mensagem: a transcrição e um evento por assunto acionável.
- * `eventos` vazio = nada acionável (saudação, conversa social…).
+ * AI output for a message: the transcript and one event per actionable subject.
+ * Empty `events` = nothing actionable (greeting, small talk…).
  */
 export const ExtractionObjectSchema = z.object({
-  transcricao_ou_resumo: requiredText,
-  eventos: z.array(EventoIASchema),
+  transcript_or_summary: requiredText,
+  events: z.array(AIEventSchema),
 });
 export const ExtractionSchema = ExtractionObjectSchema;
 
-export type EventoIA = z.infer<typeof EventoIASchema>;
+export type AIEvent = z.infer<typeof AIEventSchema>;
 export type Extraction = z.infer<typeof ExtractionSchema>;
 
-/** Evento acionável pronto para persistência: `dados` carrega apenas o sub-objeto do tipo. */
-export type EventoExtraido =
-  | { tipo_evento: "pendencia"; dados: Pendencia }
-  | { tipo_evento: "gasto"; dados: Gasto }
-  | { tipo_evento: "diario"; dados: Diario }
-  | { tipo_evento: "lista_materiais"; dados: ListaMateriais };
+/** Actionable event ready for persistence: `data` carries only the type's sub-object. */
+export type ExtractedEvent =
+  | { event_type: "task"; data: Task }
+  | { event_type: "expense"; data: Expense }
+  | { event_type: "daily_log"; data: DailyLog }
+  | { event_type: "materials_list"; data: MaterialsList };
 
 /**
- * Normaliza os itens de uma lista: calcula o total quando há quantidade × unitário e
- * descarta linhas sem descrição útil. Retorna `null` se não sobrar nenhum item.
+ * Normalizes the items of a list: computes the total when there is quantity × unit price and
+ * drops lines without a useful description. Returns `null` if no item is left.
  */
-export function toListaMateriais(lista: z.infer<typeof ListaMateriaisIASchema>): ListaMateriais | null {
-  const itens = lista.itens.map((item) => ({
+export function toMaterialsList(list: z.infer<typeof MaterialsListAISchema>): MaterialsList | null {
+  const items = list.items.map((item) => ({
     ...item,
-    valor_total:
-      item.valor_total ??
-      (item.quantidade !== null && item.preco_unitario !== null
-        ? Math.round(item.quantidade * item.preco_unitario * 100) / 100
+    total_amount:
+      item.total_amount ??
+      (item.quantity !== null && item.unit_price !== null
+        ? Math.round(item.quantity * item.unit_price * 100) / 100
         : null),
   }));
-  return itens.length === 0 ? null : { titulo: lista.titulo, itens };
+  return items.length === 0 ? null : { title: list.title, items };
 }
 
 /**
- * Reduz um evento da IA ao sub-objeto do seu tipo. Retorna `null` para listas vazias.
- * Gastos saem sem itens sugeridos; a sugestão é feita depois, só quando há candidatos.
- * Lança erro se o objeto do tipo estiver ausente (já barrado pelo `superRefine`).
+ * Reduces an AI event to its type's sub-object. Returns `null` for empty lists.
+ * Expenses come out without suggested items; the suggestion happens later, only when there are candidates.
+ * Throws if the type's object is missing (already rejected by `superRefine`).
  */
-export function toEventoExtraido(extraction: EventoIA): EventoExtraido | null {
-  switch (extraction.tipo_evento) {
-    case "pendencia":
-      if (extraction.pendencia) return { tipo_evento: "pendencia", dados: extraction.pendencia };
+export function toExtractedEvent(extraction: AIEvent): ExtractedEvent | null {
+  switch (extraction.event_type) {
+    case "task":
+      if (extraction.task) return { event_type: "task", data: extraction.task };
       break;
-    case "gasto":
-      if (extraction.gasto) {
-        return { tipo_evento: "gasto", dados: { ...extraction.gasto, itens_sugeridos: [] } };
+    case "expense":
+      if (extraction.expense) {
+        return { event_type: "expense", data: { ...extraction.expense, suggested_material_ids: [] } };
       }
       break;
-    case "diario":
-      if (extraction.diario) return { tipo_evento: "diario", dados: extraction.diario };
+    case "daily_log":
+      if (extraction.daily_log) return { event_type: "daily_log", data: extraction.daily_log };
       break;
-    case "lista_materiais":
-      if (extraction.lista_materiais) {
-        const lista = toListaMateriais(extraction.lista_materiais);
-        return lista ? { tipo_evento: "lista_materiais", dados: lista } : null;
+    case "materials_list":
+      if (extraction.materials_list) {
+        const list = toMaterialsList(extraction.materials_list);
+        return list ? { event_type: "materials_list", data: list } : null;
       }
       break;
   }
-  throw new Error(`Extração inconsistente: objeto '${extraction.tipo_evento}' ausente`);
+  throw new Error(`Inconsistent extraction: '${extraction.event_type}' object missing`);
 }
 
-/** Eventos persistíveis de uma mensagem, na ordem em que a IA os devolveu (no máximo `MAX_EVENTOS_POR_MENSAGEM`). */
-export function toEventosExtraidos(extraction: Extraction): EventoExtraido[] {
-  return extraction.eventos
-    .slice(0, MAX_EVENTOS_POR_MENSAGEM)
-    .map((evento) => toEventoExtraido(evento))
-    .filter((evento) => evento !== null);
+/** Persistable events of a message, in the order the AI returned them (at most `MAX_EVENTS_PER_MESSAGE`). */
+export function toExtractedEvents(extraction: Extraction): ExtractedEvent[] {
+  return extraction.events
+    .slice(0, MAX_EVENTS_PER_MESSAGE)
+    .map((event) => toExtractedEvent(event))
+    .filter((event) => event !== null);
 }
 
 const nullableString = (description: string): Schema => ({
@@ -202,132 +202,132 @@ const dateString = (description: string): Schema => ({
 
 const nullableNumber = (description: string): Schema => ({ type: Type.NUMBER, nullable: true, description });
 
-const ITEM_LISTA_FIELDS = ["grupo", "descricao", "unidade", "quantidade", "preco_unitario", "valor_total", "fornecedor"];
+const LIST_ITEM_FIELDS = ["section", "description", "unit", "quantity", "unit_price", "total_amount", "supplier"];
 
-export const geminiItemListaSchema = {
+export const geminiListItemSchema = {
   type: Type.OBJECT,
   properties: {
-    grupo: nullableString("Seção/etapa a que o item pertence na planilha (ex.: 'Elétrica', 'Hidráulica'); null se não houver."),
-    descricao: { type: Type.STRING, description: "Descrição do material como está na lista (com medidas/modelo)." },
-    unidade: nullableString("Unidade (un, m, m², m³, kg, sc, cx, l, pç...); null se ausente."),
-    quantidade: nullableNumber("Quantidade como número (1.5 para 1,5); null se ausente."),
-    preco_unitario: nullableNumber("Preço unitário em reais como número; null se ausente."),
-    valor_total: nullableNumber("Total da linha em reais como número; null se ausente."),
-    fornecedor: nullableString("Loja/fornecedor indicado para o item; null se ausente."),
+    section: nullableString("Seção/etapa a que o item pertence na planilha (ex.: 'Elétrica', 'Hidráulica'); null se não houver."),
+    description: { type: Type.STRING, description: "Descrição do material como está na lista (com medidas/modelo)." },
+    unit: nullableString("Unidade (un, m, m², m³, kg, sc, cx, l, pç...); null se ausente."),
+    quantity: nullableNumber("Quantidade como número (1.5 para 1,5); null se ausente."),
+    unit_price: nullableNumber("Preço unitário em reais como número; null se ausente."),
+    total_amount: nullableNumber("Total da linha em reais como número; null se ausente."),
+    supplier: nullableString("Loja/fornecedor indicado para o item; null se ausente."),
   },
-  required: ITEM_LISTA_FIELDS,
-  propertyOrdering: ITEM_LISTA_FIELDS,
+  required: LIST_ITEM_FIELDS,
+  propertyOrdering: LIST_ITEM_FIELDS,
 } satisfies Schema;
 
-function listaMateriaisSchema(description: string, nullable: boolean): Schema {
+function materialsListSchema(description: string, nullable: boolean): Schema {
   return {
     type: Type.OBJECT,
     nullable,
     description,
     properties: {
-      titulo: { type: Type.STRING, description: "Nome curto da lista (ex.: 'Materiais elétrica', 'Orçamento Leroy')." },
-      itens: {
+      title: { type: Type.STRING, description: "Nome curto da lista (ex.: 'Materiais elétrica', 'Orçamento Leroy')." },
+      items: {
         type: Type.ARRAY,
-        items: geminiItemListaSchema,
+        items: geminiListItemSchema,
         description:
           "Um objeto por material. Ignore linhas de título, cabeçalho, subtotal, total geral e linhas vazias. Vazio se o conteúdo não for uma lista de materiais.",
       },
     },
-    required: ["titulo", "itens"],
-    propertyOrdering: ["titulo", "itens"],
+    required: ["title", "items"],
+    propertyOrdering: ["title", "items"],
   };
 }
 
-/** Um evento da mensagem no `responseSchema` do Gemini. */
-export const geminiEventoSchema = {
+/** One event of the message in Gemini's `responseSchema`. */
+export const geminiEventSchema = {
   type: Type.OBJECT,
   properties: {
-    tipo_evento: {
+    event_type: {
       type: Type.STRING,
-      enum: [...TIPOS_EVENTO],
+      enum: [...EVENT_TYPES],
       description: "Tipo deste evento.",
     },
-    pendencia: {
+    task: {
       type: Type.OBJECT,
       nullable: true,
-      description: "Preenchido somente quando tipo_evento = pendencia; caso contrário null.",
+      description: "Preenchido somente quando event_type = task; caso contrário null.",
       properties: {
-        titulo: { type: Type.STRING, description: "Ação pendente, curta e imperativa." },
-        responsavel: {
+        title: { type: Type.STRING, description: "Ação pendente, curta e imperativa." },
+        assignee: {
           type: Type.STRING,
           description: "Quem deve executar a ação. Use 'Não definido' se não for mencionado.",
         },
-        prazo_data: dateString("Prazo resolvido para data absoluta; null se não houver prazo."),
-        trava_etapa: {
+        due_date: dateString("Prazo resolvido para data absoluta; null se não houver prazo."),
+        blocks_stage: {
           type: Type.BOOLEAN,
           description: "true se a pendência bloqueia o início ou a continuidade de outra etapa da obra.",
         },
-        etapa_afetada: nullableString("Etapa bloqueada (ex.: 'Elétrica', 'Pintura'); null se não trava."),
+        affected_stage: nullableString("Etapa bloqueada (ex.: 'Elétrica', 'Pintura'); null se não trava."),
       },
-      required: ["titulo", "responsavel", "prazo_data", "trava_etapa", "etapa_afetada"],
-      propertyOrdering: ["titulo", "responsavel", "prazo_data", "trava_etapa", "etapa_afetada"],
+      required: ["title", "assignee", "due_date", "blocks_stage", "affected_stage"],
+      propertyOrdering: ["title", "assignee", "due_date", "blocks_stage", "affected_stage"],
     },
-    gasto: {
+    expense: {
       type: Type.OBJECT,
       nullable: true,
-      description: "Preenchido somente quando tipo_evento = gasto; caso contrário null.",
+      description: "Preenchido somente quando event_type = expense; caso contrário null.",
       properties: {
-        descricao: { type: Type.STRING, description: "O que foi pago ou comprado." },
-        valor_total: {
+        description: { type: Type.STRING, description: "O que foi pago ou comprado." },
+        total_amount: {
           type: Type.NUMBER,
           description: "Valor total em reais como número (ex.: 1250.5). Sem símbolo de moeda.",
         },
-        categoria: {
+        category: {
           type: Type.STRING,
-          enum: [...CATEGORIAS_GASTO],
-          description: "material, mao_de_obra, taxa_frete (taxas, frete, entrega) ou outros.",
+          enum: [...EXPENSE_CATEGORIES],
+          description: "material, labor (mão de obra), fees_shipping (taxas, frete, entrega) ou other (outros).",
         },
-        fornecedor_ou_recebedor: nullableString("Loja, fornecedor ou profissional que recebeu; null se ausente."),
-        data_pagamento: dateString("Data do pagamento resolvida para data absoluta; null se não informada."),
+        payee: nullableString("Loja, fornecedor ou profissional que recebeu; null se ausente."),
+        paid_on: dateString("Data do pagamento resolvida para data absoluta; null se não informada."),
       },
-      required: ["descricao", "valor_total", "categoria", "fornecedor_ou_recebedor", "data_pagamento"],
-      propertyOrdering: ["descricao", "valor_total", "categoria", "fornecedor_ou_recebedor", "data_pagamento"],
+      required: ["description", "total_amount", "category", "payee", "paid_on"],
+      propertyOrdering: ["description", "total_amount", "category", "payee", "paid_on"],
     },
-    diario: {
+    daily_log: {
       type: Type.OBJECT,
       nullable: true,
-      description: "Preenchido somente quando tipo_evento = diario; caso contrário null.",
+      description: "Preenchido somente quando event_type = daily_log; caso contrário null.",
       properties: {
-        ambiente: { type: Type.STRING, description: "Cômodo/área da obra (ex.: 'Cozinha', 'Banheiro social')." },
-        avanco_realizado: { type: Type.STRING, description: "O que foi executado." },
-        equipe_presente: nullableString("Profissionais/equipe presentes; null se não informado."),
+        area: { type: Type.STRING, description: "Cômodo/área da obra (ex.: 'Cozinha', 'Banheiro social')." },
+        progress: { type: Type.STRING, description: "O que foi executado." },
+        crew: nullableString("Profissionais/equipe presentes; null se não informado."),
       },
-      required: ["ambiente", "avanco_realizado", "equipe_presente"],
-      propertyOrdering: ["ambiente", "avanco_realizado", "equipe_presente"],
+      required: ["area", "progress", "crew"],
+      propertyOrdering: ["area", "progress", "crew"],
     },
-    lista_materiais: listaMateriaisSchema(
-      "Preenchido somente quando tipo_evento = lista_materiais; caso contrário null.",
+    materials_list: materialsListSchema(
+      "Preenchido somente quando event_type = materials_list; caso contrário null.",
       true,
     ),
   },
-  required: ["tipo_evento", "pendencia", "gasto", "diario", "lista_materiais"],
-  propertyOrdering: ["tipo_evento", "pendencia", "gasto", "diario", "lista_materiais"],
+  required: ["event_type", "task", "expense", "daily_log", "materials_list"],
+  propertyOrdering: ["event_type", "task", "expense", "daily_log", "materials_list"],
 } satisfies Schema;
 
 export const geminiResponseSchema = {
   type: Type.OBJECT,
   properties: {
-    transcricao_ou_resumo: {
+    transcript_or_summary: {
       type: Type.STRING,
       description:
         "Para áudio: transcrição fiel. Para imagem/PDF/documento: descrição objetiva do conteúdo relevante. Para texto: o próprio texto.",
     },
-    eventos: {
+    events: {
       type: Type.ARRAY,
-      items: geminiEventoSchema,
-      maxItems: String(MAX_EVENTOS_POR_MENSAGEM),
+      items: geminiEventSchema,
+      maxItems: String(MAX_EVENTS_PER_MESSAGE),
       description:
         "Um evento por assunto acionável distinto da mensagem, na ordem em que aparecem. Vazio se nada for acionável.",
     },
   },
-  required: ["transcricao_ou_resumo", "eventos"],
-  propertyOrdering: ["transcricao_ou_resumo", "eventos"],
+  required: ["transcript_or_summary", "events"],
+  propertyOrdering: ["transcript_or_summary", "events"],
 } satisfies Schema;
 
-/** Schema de saída do extrator dedicado de planilhas (só a lista). */
-export const geminiListaResponseSchema = listaMateriaisSchema("Lista de materiais extraída da planilha.", false);
+/** Output schema of the dedicated spreadsheet extractor (list only). */
+export const geminiListResponseSchema = materialsListSchema("Lista de materiais extraída da planilha.", false);

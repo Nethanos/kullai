@@ -1,7 +1,7 @@
 import { LogOut } from "lucide-react";
 import { logoutAction } from "@/app/(auth)/actions";
 
-/** Título de seção dentro de uma obra (o nome da obra fica no cabeçalho). */
+/** Section title inside a project (the project name lives in the header). */
 export function SectionHeader({ title, description }: { title: string; description: string }) {
   return (
     <div className="px-5 pt-2 pb-4">

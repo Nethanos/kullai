@@ -4,16 +4,16 @@ import { safeEqual } from "@/lib/crypto";
 import { DEFAULT_MIME_TYPES, fetchMediaBase64 } from "@/lib/evolution/client";
 import { parseMessagesUpsert } from "@/lib/evolution/schema";
 import { processIncomingMessage } from "@/lib/ingestion/process";
-import { resolveObra } from "@/lib/ingestion/route-obra";
+import { resolveProject } from "@/lib/ingestion/route-project";
 
-/** Download de mídia + Gemini podem levar dezenas de segundos. */
+/** Media download + Gemini can take tens of seconds. */
 export const maxDuration = 60;
 
 /**
- * Webhook da Evolution API v2 (`messages.upsert`). Estritamente passivo: nunca
- * responde no WhatsApp. Eventos irrelevantes recebem 200 imediato; falhas de
- * processamento recebem 500 para que a Evolution API re-tente (a idempotência
- * por `whatsapp_message_id` impede duplicidade).
+ * Evolution API v2 webhook (`messages.upsert`). Strictly passive: never
+ * replies on WhatsApp. Irrelevant events get an immediate 200; processing
+ * failures get 500 so the Evolution API retries (idempotency by
+ * `whatsapp_message_id` prevents duplicates).
  */
 export async function POST(request: NextRequest) {
   const env = getEvolutionEnv();
@@ -31,44 +31,44 @@ export async function POST(request: NextRequest) {
   }
 
   const parsed = parseMessagesUpsert(payload, {
-    aceitarProprias: process.env.NODE_ENV === "development" && env.WHATSAPP_ACEITAR_PROPRIAS,
+    acceptOwn: process.env.NODE_ENV === "development" && env.WHATSAPP_ACCEPT_OWN,
   });
   if (parsed.kind === "skip") {
     return NextResponse.json({ status: "ignored", reason: parsed.reason });
   }
 
   try {
-    const obra = await resolveObra(parsed.groupJid, parsed.text);
-    if (obra.kind === "skip") {
-      return NextResponse.json({ status: "ignored", reason: obra.reason });
+    const project = await resolveProject(parsed.groupJid, parsed.text);
+    if (project.kind === "skip") {
+      return NextResponse.json({ status: "ignored", reason: project.reason });
     }
-    if (obra.kind === "linked") {
-      return NextResponse.json({ status: "linked", obraId: obra.obraId });
+    if (project.kind === "linked") {
+      return NextResponse.json({ status: "linked", projectId: project.projectId });
     }
 
-    const { media, tipoMidia } = parsed;
+    const { media, mediaType } = parsed;
     const loadMedia =
-      media === null || tipoMidia === "texto"
+      media === null || mediaType === "text"
         ? null
         : async () => {
             if (media.inlineBase64) {
-              return { base64: media.inlineBase64, mimeType: media.mimeType ?? DEFAULT_MIME_TYPES[tipoMidia] };
+              return { base64: media.inlineBase64, mimeType: media.mimeType ?? DEFAULT_MIME_TYPES[mediaType] };
             }
-            return fetchMediaBase64(env, parsed.messageId, media.mimeType, DEFAULT_MIME_TYPES[tipoMidia]);
+            return fetchMediaBase64(env, parsed.messageId, media.mimeType, DEFAULT_MIME_TYPES[mediaType]);
           };
 
     const result = await processIncomingMessage({
-      obraId: obra.obraId,
+      projectId: project.projectId,
       messageId: parsed.messageId,
-      remetente: parsed.remetente,
-      tipoMidia,
+      sender: parsed.sender,
+      mediaType,
       text: parsed.text,
       fileName: parsed.fileName,
       loadMedia,
     });
     return NextResponse.json(result);
   } catch (error) {
-    console.error("[webhook/whatsapp] falha ao processar mensagem", parsed.messageId, error);
+    console.error("[webhook/whatsapp] failed to process message", parsed.messageId, error);
     return NextResponse.json({ status: "error" }, { status: 500 });
   }
 }

@@ -1,40 +1,40 @@
 import { z } from "zod";
 
 /**
- * Variáveis de ambiente validadas com Zod.
+ * Environment variables validated with Zod.
  *
- * Os getters são lazy (validados no primeiro uso, em runtime) para que o
- * `next build` funcione sem segredos e para que cada fluxo exija apenas o que
- * usa: a interface não precisa do Gemini e o harness local não precisa das
- * variáveis da Evolution API, por exemplo.
+ * Getters are lazy (validated on first use, at runtime) so that
+ * `next build` works without secrets and each flow requires only what it
+ * uses: the UI doesn't need Gemini and the local harness doesn't need the
+ * Evolution API variables, for example.
  *
- * Nenhuma variável aqui é `NEXT_PUBLIC_`: todas são lidas apenas no servidor.
+ * No variable here is `NEXT_PUBLIC_`: all of them are read only on the server.
  */
 
 const nonEmpty = z.string().trim().min(1);
 
 const supabaseSchema = z.object({
   SUPABASE_URL: z.url(),
-  /** Chave pública (anon/publishable). Usada com a sessão do usuário; o acesso é limitado por RLS. */
+  /** Public key (anon/publishable). Used with the user's session; access is limited by RLS. */
   SUPABASE_ANON_KEY: nonEmpty,
 });
 
 const supabaseServiceSchema = z.object({
   SUPABASE_URL: z.url(),
-  /** Ignora RLS. Exclusiva da ingestão (webhook/harness) e de scripts locais. */
+  /** Bypasses RLS. Exclusive to ingestion (webhook/harness) and local scripts. */
   SUPABASE_SERVICE_ROLE_KEY: nonEmpty,
 });
 
 const appSchema = z.object({
-  /** URL pública do app, usada em links de confirmação de email, recuperação de senha e convites. */
+  /** Public app URL, used in email confirmation, password recovery and invite links. */
   SITE_URL: z.url().transform((url) => url.replace(/\/+$/, "")),
-  /** Número do WhatsApp do kullAi exibido nas instruções de vínculo (opcional). */
+  /** kullAi WhatsApp number shown in the linking instructions (optional). */
   KULLAI_WHATSAPP_NUMBER: z.string().trim().optional(),
 });
 
 const geminiSchema = z.object({
   GEMINI_API_KEY: nonEmpty,
-  /** Vazio ou ausente → modelo padrão. */
+  /** Empty or missing → default model. */
   GEMINI_MODEL: z
     .string()
     .trim()
@@ -46,9 +46,9 @@ const evolutionSchema = z.object({
   EVOLUTION_API_URL: z.url().transform((url) => url.replace(/\/+$/, "")),
   EVOLUTION_API_KEY: nonEmpty,
   EVOLUTION_INSTANCE: nonEmpty,
-  WEBHOOK_SECRET: z.string().min(16, "WEBHOOK_SECRET deve ter ao menos 16 caracteres"),
-  /** Só em desenvolvimento: processa mensagens do próprio número conectado (teste com número pessoal). */
-  WHATSAPP_ACEITAR_PROPRIAS: z
+  WEBHOOK_SECRET: z.string().min(16, "WEBHOOK_SECRET must be at least 16 characters"),
+  /** Development only: processes messages from the connected number itself (testing with a personal number). */
+  WHATSAPP_ACCEPT_OWN: z
     .string()
     .optional()
     .transform((value) => value === "true"),
@@ -63,7 +63,7 @@ export type EvolutionEnv = z.infer<typeof evolutionSchema>;
 function parseEnv<T extends z.ZodType>(schema: T, scope: string): z.infer<T> {
   const result = schema.safeParse(process.env);
   if (!result.success) {
-    throw new Error(`Variáveis de ambiente inválidas (${scope}):\n${z.prettifyError(result.error)}`);
+    throw new Error(`Invalid environment variables (${scope}):\n${z.prettifyError(result.error)}`);
   }
   return result.data;
 }
@@ -76,17 +76,17 @@ function memo<T>(load: () => T): () => T {
   };
 }
 
-/** Supabase com a sessão do usuário (interface e proxy). */
+/** Supabase with the user's session (UI and proxy). */
 export const getSupabaseEnv = memo(() => parseEnv(supabaseSchema, "supabase"));
 
-/** Supabase service role (ingestão). */
+/** Supabase service role (ingestion). */
 export const getSupabaseServiceEnv = memo(() => parseEnv(supabaseServiceSchema, "supabase-service"));
 
-/** URLs e textos públicos do app. */
+/** Public app URLs and texts. */
 export const getAppEnv = memo(() => parseEnv(appSchema, "app"));
 
-/** Gemini: extração multimodal (webhook, harness e script de teste). */
+/** Gemini: multimodal extraction (webhook, harness and test script). */
 export const getGeminiEnv = memo(() => parseEnv(geminiSchema, "gemini"));
 
-/** Evolution API + segredo do webhook: necessários só no webhook do WhatsApp. */
+/** Evolution API + webhook secret: needed only by the WhatsApp webhook. */
 export const getEvolutionEnv = memo(() => parseEnv(evolutionSchema, "evolution"));
