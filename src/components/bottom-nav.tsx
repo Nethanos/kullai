@@ -8,6 +8,7 @@ import {
   Ellipsis,
   FolderOpen,
   Inbox,
+  LayoutGrid,
   NotebookPen,
   Settings,
   TriangleExclamationPoint,
@@ -56,8 +57,35 @@ function useIsActive(projectId: string) {
   return (segment: Segment) => (segment === "" ? pathname === base : pathname.startsWith(`${base}${segment}`));
 }
 
+const sideItemClass = "flex items-center gap-3 rounded-md px-3 py-2 text-[15px] font-medium transition-colors";
+const sideItemState = (current: boolean) =>
+  current ? "bg-papel text-grafite ring-1 ring-linha" : "text-lapis hover:bg-papel/70 hover:text-grafite";
+
+/** `/obras/<uuid>/...` → `<uuid>`; `/obras` and `/obras/nova` → null. */
+const PROJECT_PATH = /^\/obras\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i;
+
+/** Desktop sidebar links: the project list, plus the sections when a project is open. */
+export function SidebarLinks() {
+  const pathname = usePathname();
+  const projectId = PROJECT_PATH.exec(pathname)?.[1] ?? null;
+  const onList = pathname === "/obras";
+  return (
+    <>
+      <Link
+        href="/obras"
+        aria-current={onList ? "page" : undefined}
+        className={`mt-6 mb-2 ${sideItemClass} ${sideItemState(onList)}`}
+      >
+        <LayoutGrid className="size-[18px] shrink-0" strokeWidth={onList ? 2.4 : 1.8} aria-hidden />
+        Todas as obras
+      </Link>
+      {projectId ? <SideNav projectId={projectId} /> : null}
+    </>
+  );
+}
+
 /** Sections of the open project in the desktop sidebar. Below `lg` the `BottomNav` takes over. */
-export function SideNav({ projectId }: { projectId: string }) {
+function SideNav({ projectId }: { projectId: string }) {
   const isActive = useIsActive(projectId);
   return (
     <nav aria-label="Seções da obra">
@@ -69,9 +97,7 @@ export function SideNav({ projectId }: { projectId: string }) {
               <Link
                 href={`/obras/${projectId}${segment}`}
                 aria-current={current ? "page" : undefined}
-                className={`flex items-center gap-3 rounded-md px-3 py-2 text-[15px] font-medium transition-colors ${
-                  current ? "bg-concreto text-grafite" : "text-lapis hover:bg-concreto/60 hover:text-grafite"
-                }`}
+                className={`${sideItemClass} ${sideItemState(current)}`}
               >
                 <Icon className="size-[18px] shrink-0" strokeWidth={current ? 2.4 : 1.8} aria-hidden />
                 {label}

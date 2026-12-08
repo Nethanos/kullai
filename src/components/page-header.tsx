@@ -18,7 +18,7 @@ export function LogoutButton({ labeled = false }: { labeled?: boolean }) {
       <form action={logoutAction}>
         <button
           type="submit"
-          className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-[15px] font-medium text-lapis hover:bg-concreto/60 hover:text-grafite"
+          className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-[15px] font-medium text-lapis hover:bg-papel/70 hover:text-grafite"
         >
           <LogOut className="size-[18px] shrink-0" strokeWidth={1.8} aria-hidden />
           Sair da conta

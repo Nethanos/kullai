@@ -17,11 +17,13 @@ export const metadata: Metadata = { title: "Obras" };
 
 export default function ProjectsPage() {
   return (
-    <div className="mx-auto max-w-md pb-10 sm:max-w-xl lg:max-w-5xl lg:px-6 lg:pt-6">
-      <header className="flex items-center gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4">
-        <AppMark className="size-9" />
+    <div className="mx-auto max-w-md pb-10 sm:max-w-xl lg:max-w-6xl lg:px-6">
+      <header className="flex items-center gap-3 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-4 lg:pt-8">
+        <AppMark className="size-9 lg:hidden" />
         <h1 className="wide flex-1 text-[1.6rem] font-bold tracking-tight">Obras</h1>
-        <LogoutButton />
+        <div className="lg:hidden">
+          <LogoutButton />
+        </div>
       </header>
       <Suspense fallback={<ListSkeleton rows={3} />}>
         <ProjectsList />

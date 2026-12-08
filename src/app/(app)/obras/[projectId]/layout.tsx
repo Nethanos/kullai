@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { Archive, ChevronLeft, LayoutGrid, MessageCircleWarning, Settings } from "lucide-react";
-import { AppMark } from "@/components/app-mark";
-import { BottomNav, SideNav } from "@/components/bottom-nav";
+import { Archive, ChevronLeft, MessageCircleWarning, Settings } from "lucide-react";
+import { BottomNav } from "@/components/bottom-nav";
 import { ProjectSwitcher } from "@/components/project-switcher";
 import { LogoutButton } from "@/components/page-header";
 import { formatShortDate } from "@/lib/format";
@@ -12,31 +11,12 @@ type Params = LayoutProps<"/obras/[projectId]">["params"];
 
 /**
  * Phone first: one column with the tabs at the bottom. From `lg` (desktop) the sections
- * move to a fixed sidebar and the content widens; each page lays itself out in columns.
+ * live in the sidebar of `obras/layout.tsx` and the content widens; each page lays
+ * itself out in columns.
  */
 export default function ProjectLayout({ children, params }: LayoutProps<"/obras/[projectId]">) {
   return (
-    <div className="lg:flex">
-      <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col border-r border-linha px-3 py-5 lg:flex">
-        <Link href="/obras" className="flex items-center gap-2.5 rounded-md px-2 py-1">
-          <AppMark className="size-8" />
-          <span className="wide text-lg font-bold tracking-tight">kullAi</span>
-        </Link>
-        <Link
-          href="/obras"
-          className="mt-6 mb-2 flex items-center gap-3 rounded-md px-3 py-2 text-[15px] font-medium text-lapis hover:bg-concreto/60 hover:text-grafite"
-        >
-          <LayoutGrid className="size-[18px] shrink-0" strokeWidth={1.8} aria-hidden />
-          Todas as obras
-        </Link>
-        <Suspense fallback={null}>
-          <ProjectNav params={params} variant="side" />
-        </Suspense>
-        <div className="mt-auto border-t border-linha pt-3">
-          <LogoutButton labeled />
-        </div>
-      </aside>
-
+    <>
       <div className="mx-auto w-full max-w-md pb-[calc(5rem+env(safe-area-inset-bottom))] sm:max-w-xl lg:max-w-6xl lg:px-6 lg:pb-16">
         <Suspense fallback={<div className="h-32" aria-hidden />}>
           <ProjectHeader params={params} />
@@ -45,15 +25,15 @@ export default function ProjectLayout({ children, params }: LayoutProps<"/obras/
       </div>
 
       <Suspense fallback={null}>
-        <ProjectNav params={params} variant="bottom" />
+        <ProjectNav params={params} />
       </Suspense>
-    </div>
+    </>
   );
 }
 
-async function ProjectNav({ params, variant }: { params: Params; variant: "side" | "bottom" }) {
+async function ProjectNav({ params }: { params: Params }) {
   const { projectId } = await params;
-  return variant === "side" ? <SideNav projectId={projectId} /> : <BottomNav projectId={projectId} />;
+  return <BottomNav projectId={projectId} />;
 }
 
 async function ProjectHeader({ params }: { params: Params }) {
