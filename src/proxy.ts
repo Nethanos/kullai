@@ -41,14 +41,9 @@ export async function proxy(request: NextRequest) {
     return redirect;
   };
 
-  // Signed out, `/` is the landing page; signed in, it redirects to the last project (below).
-  if (!authenticated && pathname === "/") {
-    return response;
-  }
-
   if (!authenticated && !isPublic(pathname)) {
     const next = encodeURIComponent(`${pathname}${search}`);
-    return redirectTo(`/login?next=${next}`);
+    return redirectTo(pathname === "/" ? "/login" : `/login?next=${next}`);
   }
 
   if (authenticated && (pathname === "/login" || pathname === "/cadastro")) {
