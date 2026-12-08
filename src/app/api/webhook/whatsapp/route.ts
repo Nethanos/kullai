@@ -31,7 +31,7 @@ export async function POST(request: NextRequest) {
   }
 
   const parsed = parseMessagesUpsert(payload, {
-    acceptOwn: process.env.NODE_ENV === "development" && env.WHATSAPP_ACCEPT_OWN,
+    acceptOwn: env.WHATSAPP_ACCEPT_OWN,
   });
   if (parsed.kind === "skip") {
     return NextResponse.json({ status: "ignored", reason: parsed.reason });

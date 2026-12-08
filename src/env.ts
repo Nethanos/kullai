@@ -47,7 +47,11 @@ const evolutionSchema = z.object({
   EVOLUTION_API_KEY: nonEmpty,
   EVOLUTION_INSTANCE: nonEmpty,
   WEBHOOK_SECRET: z.string().min(16, "WEBHOOK_SECRET must be at least 16 characters"),
-  /** Development only: processes messages from the connected number itself (testing with a personal number). */
+  /**
+   * "true" processes messages from the connected number itself. Only for a personal number
+   * connected to Evolution (local tests, or production before a dedicated kullAi number):
+   * there the owner's messages arrive as `fromMe`. Leave empty with a dedicated number.
+   */
   WHATSAPP_ACCEPT_OWN: z
     .string()
     .optional()

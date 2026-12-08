@@ -89,8 +89,8 @@ function senderName(pushName: string | null | undefined, participant: string | n
  * `messages.upsert` message. Anything not processable becomes `skip`. The group is
  * resolved to a project later (see `resolveProject`).
  *
- * `acceptOwn`: only for local testing with the personal number connected to Evolution, when
- * the tester's messages arrive as `fromMe`. The route only turns this on in development.
+ * `acceptOwn`: when a personal number is connected to Evolution, its owner's messages arrive
+ * as `fromMe`; this lets them through. Driven by `WHATSAPP_ACCEPT_OWN`.
  */
 export function parseMessagesUpsert(payload: unknown, { acceptOwn = false }: { acceptOwn?: boolean } = {}): ParsedMessage {
   const envelope = EvolutionWebhookSchema.safeParse(payload);
