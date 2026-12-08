@@ -36,7 +36,7 @@ async function DailyLogContent({ params }: Pick<PageProps<"/obras/[projectId]/di
   }
 
   return (
-    <div className="mt-2 space-y-6 px-4 lg:max-w-3xl">
+    <div className="mt-2 space-y-6 px-4">
       {groups.map((group) => (
         <section key={group.day} aria-labelledby={`day-${group.day}`}>
           <h3 id={`day-${group.day}`} className="mb-2 px-1 text-sm font-semibold text-lapis">
