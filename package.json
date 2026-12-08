@@ -1,17 +1,31 @@
 {
-  "name": "obraplus",
+  "name": "kullai",
   "version": "0.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "tsx scripts/test-extraction.ts",
+    "test:extraction": "tsx scripts/test-extraction.ts",
+    "test:rls": "psql \"${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}\" -v ON_ERROR_STOP=1 -q -f scripts/test-rls.sql",
+    "check": "npm run lint && npm run typecheck && npm test",
+    "db:types": "supabase gen types typescript > src/lib/db/database.types.ts",
+    "seed:local": "tsx scripts/seed-local.ts"
   },
   "dependencies": {
+    "@google/genai": "^3.7.0",
+    "@supabase/ssr": "^0.12.7",
+    "@supabase/supabase-js": "^2.120.0",
+    "lucide-react": "^1.88.0",
     "next": "16.5.0",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "server-only": "^0.0.1",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
@@ -20,7 +34,12 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "supabase": "^3.5.0",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": ">=20.12"
   }
 }

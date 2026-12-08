@@ -1,6 +1,4 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
-# dependencies
+# Dependências
 /node_modules
 /.pnp
 .pnp.*
@@ -10,32 +8,50 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
-
-# next.js
+# Next.js / build
 /.next/
 /out/
-
-# production
 /build
+next-env.d.ts
+*.tsbuildinfo
 
-# misc
-.DS_Store
+# Testes e relatórios
+/coverage
+/playwright-report/
+/test-results/
+
+# Segredos: nunca versionar. Só o exemplo (sem valores) entra no git.
+.env
+.env.*
+!.env.example
 *.pem
+*.key
+*.p12
+.env.keys
 
-# debug
+# Supabase local (estado do CLI; migrações e config são versionadas)
+supabase/.branches
+supabase/.temp
+supabase/.env*
+
+# Vercel
+.vercel
+
+# Logs
+*.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
+# Ferramentas locais
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.claude/settings.local.json
+*.local.json
 
-# vercel
-.vercel
-
-# typescript
-*.tsbuildinfo
-next-env.d.ts
+# Rascunhos locais (benchmarks, arquivos temporários)
+.tmp-*
+*.tmp

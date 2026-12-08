@@ -1,26 +1,77 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+/*
+ * kullAi — paleta de canteiro de obra.
+ * concreto (fundo), papel (superfícies), grafite (texto), lápis (secundário),
+ * interdição (trava/atraso), prumo (aprovado/concluído), trena (prazo próximo).
+ */
+@theme {
+  --color-concreto: #e4e5e1;
+  --color-papel: #f8f8f5;
+  --color-grafite: #1e2427;
+  --color-lapis: #5f686d;
+  --color-linha: #cdd0cb;
+  --color-interdicao: #c2361f;
+  --color-interdicao-claro: #f6e3df;
+  --color-prumo: #22614d;
+  --color-prumo-claro: #dcebe5;
+  --color-trena: #9a6a06;
+  --color-trena-claro: #f5e9c8;
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
+  --font-sans: var(--font-archivo), ui-sans-serif, system-ui, sans-serif;
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  --animate-sheet-up: sheet-up 180ms ease-out;
+  @keyframes sheet-up {
+    from {
+      transform: translateY(100%);
+    }
+  }
+
+  --animate-dropdown-in: dropdown-in 140ms ease-out;
+  @keyframes dropdown-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
   }
 }
 
+/* Archivo em largura expandida: títulos e valores, como letreiro de tapume. */
+@utility wide {
+  font-stretch: 125%;
+}
+
+/* Fita zebrada de interdição: marca pendências que travam outra etapa. */
+@utility fita-zebrada {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--color-interdicao) 0 8px,
+    var(--color-papel) 8px 16px
+  );
+}
+
+html {
+  background: var(--color-concreto);
+  color: var(--color-grafite);
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans);
+  font-feature-settings: "tnum" 0;
+}
+
+:where(input, textarea, select, button):focus-visible,
+:where(a, summary):focus-visible {
+  outline: 2px solid var(--color-grafite);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

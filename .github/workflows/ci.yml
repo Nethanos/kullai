@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Lint, tipos, testes e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tipos (TypeScript estrito)
+        run: npm run typecheck
+
+      # Testes offline: contratos da IA, planilhas, Word, diff da lista, webhook, documentos.
+      # Sem GEMINI_API_KEY os casos que chamam o Gemini são pulados.
+      - name: Testes unitários
+        run: npm test
+
+      # O env.ts valida as variáveis só em runtime: o build não precisa de segredos.
+      - name: Build de produção
+        run: npm run build
+
+  banco:
+    name: Migrações, RLS e tipos do banco
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      # Postgres do Supabase com todas as migrações aplicadas do zero.
+      - name: Banco local com as migrações
+        run: npx supabase db start
+
+      - name: Isolamento entre clientes (RLS, privilégios, RPCs, bucket)
+        run: npm run test:rls
+
+      - name: Tipos do banco em dia com as migrações
+        run: |
+          npx supabase gen types typescript > "$RUNNER_TEMP/database.types.ts"
+          git diff --no-index --exit-code --ignore-all-space --ignore-blank-lines \
+            src/lib/db/database.types.ts "$RUNNER_TEMP/database.types.ts" \
+            || { echo "::error::Rode 'npm run db:types' e versione src/lib/db/database.types.ts"; exit 1; }

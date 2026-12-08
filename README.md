@@ -1,36 +1,152 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# kullAi
 
-## Getting Started
+Auditoria passiva de reforma residencial ([kullai.com.br](https://kullai.com.br)). Lê os grupos de WhatsApp das obras (Evolution API), classifica cada mensagem com Gemini (texto, áudio, foto, PDF, Word e planilha) e coloca pendências, gastos, diário e listas de materiais numa fila de revisão, com aprovação automática opcional por tipo. A PWA mobile-first serve para aprovar, acompanhar gargalos, comparar materiais previstos e comprados, consolidar custos e guardar notas e documentos de cada obra.
 
-First, run the development server:
+Especificação do MVP: [`SPEC.md`](./SPEC.md).
+
+## Stack
+
+Next.js 16 (App Router, Cache Components, `proxy.ts`), TypeScript strict, Tailwind CSS 4, Zod 4, Supabase (Postgres + Auth via `@supabase/ssr`), `@google/genai`, Lucide. Hospedagem prevista: Vercel Hobby + Supabase Free.
+
+## Modelo de dados e acesso
+
+- Cadastro aberto com email e senha (Supabase Auth). Cada pessoa vê só as obras de que é membro.
+- `obras`: nome, endereço, orçamento previsto, datas de início e entrega, status `ativa`/`arquivada`, grupo do WhatsApp vinculado.
+- `obra_membros`: quem cria a obra é `dono`; o dono gera links de convite (uso único, 7 dias) e os convidados entram como `membro`.
+- `eventos_obra`: cada evento pertence a uma obra (`obra_id`). Tipos: pendência, gasto, diário e `lista_materiais` (proposta de lista vinda de planilha). Uma mensagem pode gerar vários eventos (ex.: áudio com um gasto e uma pendência), numerados por `parte`.
+- `materiais`: lista de materiais prevista da obra (item, unidade, quantidade, unitário, total, comprado). `gasto_materiais` liga gastos aprovados aos itens que eles compraram.
+- O isolamento é feito por **RLS no Postgres**: a interface usa a anon key com a sessão do usuário; a service role só é usada pela ingestão. Privilégios de coluna limitam o que o usuário pode alterar (ex.: só `status`, `concluido` e `dados_extraidos` em eventos; nunca o grupo vinculado).
+
+Migrações em `supabase/migrations/` (`001_init.sql`, `002_multi_obra.sql`, `003_materiais.sql`, `004_eventos_por_mensagem.sql`, `005_aprovacao_automatica.sql`, `006_documentos.sql`).
+
+## Setup local
+
+Requer Docker e Node 22 (`.nvmrc`). O CLI do Supabase vem fixo nas devDependencies (`npx supabase` usa essa versão). O SheetJS vem do CDN oficial (a versão do registro npm está desatualizada); `npm install` já resolve pelo `package.json`.
 
 ```bash
+npm install
+# Sobe Postgres, Auth e Mailpit locais e aplica as migrações.
+# Os serviços excluídos não são usados e pesam em máquinas com pouca RAM no Docker.
+npx supabase start -x logflare,vector,realtime,imgproxy,edge-runtime,supavisor
+cp .env.example .env.local   # preencha SUPABASE_URL / ANON / SERVICE_ROLE com `npx supabase status`
+npm run seed:local           # opcional: conta demo@obraplus.local / obraplus123 com 2 obras
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Emails de confirmação de cadastro e de recuperação de senha caem no Mailpit: `http://127.0.0.1:54324`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Depois de alterar migrações: `npx supabase db reset` e `npm run db:types`.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Scripts
 
-## Learn More
+| Comando | O que faz |
+| --- | --- |
+| `npm run dev` | Servidor de desenvolvimento |
+| `npm run build` | Build de produção (não exige variáveis de ambiente) |
+| `npm run typecheck` | Gera tipos de rota do Next e roda `tsc --noEmit` |
+| `npm run lint` | ESLint, incluindo as regras "zero `any`" e "zero `as`" |
+| `npm test` | Testes unitários: contrato da IA, planilhas, Word, diff da lista, webhook, documentos (offline sempre; Gemini real se houver `GEMINI_API_KEY`). `npm run test:extraction -- --require-live` exige a suíte live |
+| `npm run test:rls` | Isolamento entre clientes no banco local (RLS, privilégios, convites, código de vínculo, bucket de documentos). Roda em transação com `ROLLBACK` |
+| `npm run check` | Lint + tipos + testes unitários (o mesmo que o CI roda antes do build) |
+| `npm run seed:local` | Conta e obras de demonstração (recusa rodar fora do localhost) |
+| `npm run db:types` | Regenera `src/lib/db/database.types.ts` a partir do banco local |
 
-To learn more about Next.js, take a look at the following resources:
+## CI (GitHub Actions)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+`.github/workflows/ci.yml` roda em todo push para `main` e em todo pull request, sem segredos:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- **app**: `npm ci`, lint, tipos, testes unitários (os casos que chamam o Gemini são pulados) e `npm run build`.
+- **banco**: Postgres do Supabase com todas as migrações aplicadas do zero, `test:rls` e conferência de que `database.types.ts` está em dia com as migrações (se falhar: `npm run db:types` e versione o arquivo).
 
-## Deploy on Vercel
+Dependabot (`.github/dependabot.yml`) abre PRs semanais de dependências npm (minor/patch agrupados) e mensais das actions. O SheetJS vem do CDN e é atualizado à mão.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Pipeline de ingestão
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+Evolution API ──POST /api/webhook/whatsapp?token=…──▶ parseMessagesUpsert (grupo @g.us, !fromMe, messages.upsert)
+                                                        │
+                                                        ▼
+                                                   resolveObra(grupo, texto)
+                                                        │  grupo de obra ativa → segue
+                                                        │  grupo sem obra + código OBRA-XXXXXX válido → vincula e para
+                                                        │  obra arquivada / grupo desconhecido → ignora
+                                                        ▼
+Harness local ──POST /api/harness/simulate (dev)──────▶ processIncomingMessage  ◀── core compartilhado
+                                                        │  1. idempotência (whatsapp_message_id)
+                                                        │  2. mídia → base64 (inlineData, mimetype original)
+                                                        │  3. Gemini 3.5 Flash (raciocínio baixo) + responseSchema + validação Zod
+                                                        │  4. um evento por assunto; nenhum → descartado sem persistir
+                                                        │  5. INSERT único … ON CONFLICT (mensagem, parte) DO NOTHING
+                                                        ▼  6. aprovação automática dos tipos marcados na obra
+                                                   eventos_obra (obra_id)
+```
+
+- O sistema nunca envia mensagens no WhatsApp: o único endpoint da Evolution usado é `getBase64FromMediaMessage`.
+- Respostas do webhook: `200` para eventos ignorados, filtrados, vinculados, duplicados ou inseridos; `401` sem token válido; `500` em falha de processamento (a Evolution re-tenta e a idempotência evita duplicidade).
+- Documentos: PDF vai ao classificador; Word (.docx) é convertido em texto no servidor e vai ao classificador; planilhas (.xlsx, .xls, .ods, .csv) são convertidas em texto no servidor (SheetJS) e vão ao extrator de lista de materiais. Link público do Google Sheets numa mensagem também é lido. Mídias acima de 18 MB e planilhas acima de 10 MB / 2.000 linhas são recusadas.
+- Gastos: o classificador recebe os itens ainda não comprados da lista da obra e sugere quais a compra cobre.
+- Documentos: PDF, Word e planilhas recebidos são guardados sempre; fotos só quando geram evento (nota, comprovante); áudio e texto nunca. Ficam no bucket privado `documentos` (`<obra>/<mensagem>.<ext>`, sobrescrito na retentativa) com registro em `documentos`, ligado aos eventos pela mensagem. Arquivos importados no app também. Leitura por link temporário de 60 s, só para membros da obra.
+- Aprovação automática (`obras.aprovacao_automatica`, por tipo, só o dono altera): logo depois do INSERT, os eventos desses tipos são aprovados como no botão Aprovar, com os dados da IA. Gasto liga os itens sugeridos; lista aplica todas as mudanças (comprados e ligados a gasto nunca saem). Se a aprovação falhar, o evento fica na Triagem. Vale também para listas importadas no app.
+
+## Vincular o grupo de uma obra
+
+Uma única instância da Evolution (o número do kullAi) participa de todos os grupos.
+
+1. Crie a obra na interface. A tela de configurações mostra um código `OBRA-XXXXXX`.
+2. Adicione o número do kullAi ao grupo da obra.
+3. Alguém do grupo envia o código numa mensagem. O webhook vincula o grupo à obra; a mensagem do código não vira evento e ninguém recebe resposta.
+
+Cada grupo pertence a uma obra. "Trocar de grupo" desvincula o atual e gera um código novo.
+
+## Configurar o webhook na Evolution API
+
+Na instância, configure o webhook com:
+
+- URL: `https://<seu-deploy>/api/webhook/whatsapp?token=<WEBHOOK_SECRET>`
+- Evento: `MESSAGES_UPSERT`
+- "Webhook Base64" é opcional: se ligado, a mídia vem no próprio payload e o download é pulado.
+
+## Harness local
+
+Só responde com `NODE_ENV=development` (em produção devolve 404). Usa exatamente o mesmo pipeline do webhook, a partir do `processIncomingMessage`. `obraId` é obrigatório (copie da URL `/obras/<obraId>`).
+
+```bash
+OBRA=<obraId>
+# texto
+curl -F "obraId=$OBRA" -F 'text=Paguei R$ 380 no frete da cerâmica' localhost:3000/api/harness/simulate
+
+# áudio, imagem ou PDF (+ legenda opcional)
+curl -F "obraId=$OBRA" -F 'file=@audio.ogg;type=audio/ogg' localhost:3000/api/harness/simulate
+curl -F "obraId=$OBRA" -F 'file=@nota.pdf;type=application/pdf' -F 'text=NF da elétrica' localhost:3000/api/harness/simulate
+
+# idempotência: repita o mesmo messageId e o segundo retorna {"status":"duplicate"}
+curl -F "obraId=$OBRA" -F 'text=Falta o rejunte do banheiro' -F 'messageId=teste-1' localhost:3000/api/harness/simulate
+```
+
+## Interface
+
+- `/obras` Lista das obras com pendências a revisar, travas abertas, gasto contra orçamento e aviso de grupo não vinculado. Arquivadas ficam recolhidas.
+- `/obras/[obraId]` Triagem: eventos em `pendente_revisao`, mais recentes primeiro, com edição dos campos extraídos antes de aprovar ou descartar.
+- `/obras/[obraId]/gargalos` Pendências aprovadas. Itens que travam outra etapa ficam no topo, depois por prazo. Checkbox marca como concluído.
+- `/obras/[obraId]/materiais` Lista de materiais: previsto, comprados X de Y, pago nos itens ligados, filtro a comprar/comprados, importação por arquivo ou link do Google Sheets.
+- Triagem de lista: mostra o que muda em relação à lista atual (novos, mudaram, saem, sem mudança); cada mudança pode ser desmarcada. Itens comprados ou ligados a gastos nunca saem da lista.
+- Triagem de gasto: itens da lista sugeridos pela IA; o revisor remove ou liga outros. Ao aprovar, os itens viram comprados.
+- `/obras/[obraId]/diario` Diário aprovado, por dia, com ambiente, avanço e equipe.
+- `/obras/[obraId]/financeiro` Totais (geral, material, mão de obra), consumo do orçamento e gastos aprovados por dia.
+- `/obras/[obraId]/documentos` Notas, comprovantes e documentos da obra, com o que cada um gerou (gasto, pendência, lista). Filtro notas e comprovantes / outros. Triagem e Financeiro têm link para o arquivo.
+- `/obras/[obraId]/configuracoes` Dados da obra, vínculo do grupo, aprovação automática por tipo, pessoas com acesso e convites, arquivar/reativar.
+- O seletor no topo troca de obra; `/` abre a última obra visitada.
+
+## Segurança
+
+- `SUPABASE_SERVICE_ROLE_KEY` e `GEMINI_API_KEY` só são lidas em módulos de servidor (`server-only`); nenhuma variável é `NEXT_PUBLIC_`.
+- Toda leitura e escrita da interface passa pela sessão do usuário e pelas policies de RLS (`npm run test:rls` cobre os casos de isolamento).
+- Tokens de convite são guardados só como SHA-256; o link aparece uma vez para o dono.
+- Webhook autenticado por segredo comparado em tempo constante.
+
+## Deploy (Vercel + Supabase)
+
+1. Crie o projeto no Supabase e aplique as migrações (`npx supabase link` + `npx supabase db push`, ou rode os SQLs no SQL Editor na ordem).
+2. Em Authentication → URL Configuration: Site URL = URL do deploy; adicione `https://<seu-deploy>/**` em Redirect URLs.
+3. **SMTP**: o envio de emails padrão do Supabase Free é limitado a poucos emails por hora. Antes de abrir o cadastro, configure um SMTP próprio (ex.: Resend, plano gratuito) em Authentication → SMTP Settings.
+4. Na Vercel, importe o repositório e configure as variáveis do `.env.example` (`SITE_URL` = URL do deploy). As rotas de ingestão declaram `maxDuration = 60`.
