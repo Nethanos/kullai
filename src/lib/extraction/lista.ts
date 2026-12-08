@@ -53,6 +53,7 @@ export async function extractListaDePlanilha({
           responseSchema: geminiListaResponseSchema,
           zodSchema: ListaMateriaisIASchema,
           maxOutputTokens: 65536,
+          rotulo: "lista (planilha/texto)",
           parts: [
             {
               text: [
@@ -97,6 +98,7 @@ export async function extractListaDeMidia({
     responseSchema: geminiListaResponseSchema,
     zodSchema: ListaMateriaisIASchema,
     maxOutputTokens: 65536,
+    rotulo: "lista (arquivo)",
     parts: [
       { inlineData: { data: media.base64, mimeType: normalizeMimeType(media.mimeType) } },
       { text: `Arquivo: ${nomeArquivo ?? "sem nome"}` },

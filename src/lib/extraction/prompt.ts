@@ -14,20 +14,11 @@ const timeFormatter = new Intl.DateTimeFormat("pt-BR", {
 });
 
 /**
- * Instrução de sistema do classificador. O instante atual é injetado para que
+ * Referência temporal do classificador. O instante atual é injetado para que
  * datas relativas ("amanhã", "sexta", "semana que vem") sejam resolvidas de forma
  * determinística. Além do ISO em UTC, informa a data local da obra para evitar
  * erro de um dia em mensagens enviadas à noite (UTC já está no dia seguinte).
  */
-/** Item pendente da lista de materiais, como é mostrado à IA para sugerir vínculo com gastos. */
-export interface ItemPendentePrompt {
-  descricao: string;
-  quantidade: number | null;
-  unidade: string | null;
-}
-
-export const MAX_ITENS_PENDENTES_PROMPT = 300;
-
 function referenciaTemporal(now: Date): string[] {
   return [
     "## Referência temporal",
@@ -36,28 +27,14 @@ function referenciaTemporal(now: Date): string[] {
   ];
 }
 
-function formatItemPendente(item: ItemPendentePrompt, index: number): string {
-  const quantidade =
-    item.quantidade !== null ? ` (${String(item.quantidade).replace(".", ",")}${item.unidade ? ` ${item.unidade}` : ""})` : "";
-  return `${index + 1}. ${item.descricao}${quantidade}`;
-}
-
-export function buildSystemInstruction(now: Date, itensPendentes: readonly ItemPendentePrompt[] = []): string {
-  const lista =
-    itensPendentes.length === 0
-      ? ["## Lista de materiais pendentes", "(a obra ainda não tem itens pendentes: itens_lista deve ser [])"]
-      : [
-          "## Lista de materiais pendentes",
-          "Itens previstos que ainda não foram comprados. Em um gasto, informe em itens_lista os números dos itens",
-          "que a compra claramente cobre (mesmo material; medidas e modelo compatíveis). Na dúvida, não inclua.",
-          ...itensPendentes.slice(0, MAX_ITENS_PENDENTES_PROMPT).map(formatItemPendente),
-        ];
+export function buildSystemInstruction(now: Date): string {
   return [
     "Você é um auditor passivo de uma reforma residencial no Brasil. Você lê mensagens de um grupo de WhatsApp da obra",
     "(texto, transcrição de áudio, fotos, comprovantes, PDFs e documentos) e extrai eventos acionáveis em JSON estruturado.",
     "",
-    ...referenciaTemporal(now),
-    "- Resolva toda data relativa a partir da DATA LOCAL DA OBRA e devolva datas absolutas no formato YYYY-MM-DD.",
+    "## Datas",
+    "- Resolva toda data relativa a partir da DATA LOCAL DA OBRA (em 'Referência temporal', no fim) e devolva datas",
+    "  absolutas no formato YYYY-MM-DD.",
     "- Dia da semana sem qualificador (ex.: 'sexta') = a próxima ocorrência futura desse dia; se for hoje, use hoje.",
     "- 'semana que vem' sem dia específico = segunda-feira da próxima semana. 'fim do mês' = último dia do mês corrente.",
     "- Sem prazo ou data mencionados: use null. Nunca invente datas.",
@@ -90,7 +67,8 @@ export function buildSystemInstruction(now: Date, itensPendentes: readonly ItemP
     "  do conteúdo relevante; para texto, o próprio texto da mensagem.",
     "- Escreva em português do Brasil. Não invente informações que não estejam na mensagem (ex.: fornecedor não citado = null).",
     "",
-    ...lista,
+    // Por último: a única parte que muda a cada chamada. O início fixo pode ser reaproveitado pelo cache do Gemini.
+    ...referenciaTemporal(now),
   ].join("\n");
 }
 

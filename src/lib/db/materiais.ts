@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import type { AplicacaoLista, MaterialAtual } from "@/lib/materiais/diff";
-import type { ItemPendentePrompt } from "@/lib/extraction/prompt";
+import type { ItemPendente } from "@/lib/extraction/itens-gasto";
 import type { Db } from "./client";
 import { dbFail } from "./eventos";
 
@@ -102,11 +102,11 @@ export async function setMaterialComprado(db: Db, obraId: string, id: string, co
 }
 
 /** Itens ainda não comprados, na ordem em que são numerados no prompt do classificador (service role). */
-export async function listItensPendentesParaPrompt(
+export async function listItensPendentes(
   db: Db,
   obraId: string,
   limite: number,
-): Promise<Array<ItemPendentePrompt & { id: string }>> {
+): Promise<ItemPendente[]> {
   const { data, error } = await db
     .from("materiais")
     .select("id, descricao, quantidade, unidade")
@@ -115,7 +115,7 @@ export async function listItensPendentesParaPrompt(
     .order("grupo", { ascending: true, nullsFirst: false })
     .order("descricao", { ascending: true })
     .limit(limite);
-  if (error) dbFail("listItensPendentesParaPrompt", error);
+  if (error) dbFail("listItensPendentes", error);
   return data.map((row) => ({
     id: row.id,
     descricao: row.descricao,

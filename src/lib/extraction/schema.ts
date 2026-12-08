@@ -54,10 +54,8 @@ export const GastoSchema = GastoBaseSchema.extend({
   itens_sugeridos: z.array(z.uuid()).default([]),
 });
 
-/** Gasto como sai da IA: `itens_lista` são os números (1..n) da lista de itens pendentes enviada no prompt. */
-export const GastoIASchema = GastoBaseSchema.extend({
-  itens_lista: z.array(z.number().int().positive()).default([]),
-});
+/** Gasto como sai da classificação. Os itens da lista são sugeridos depois, à parte (`itens-gasto.ts`). */
+export const GastoIASchema = GastoBaseSchema;
 
 const optionalNonNegative = z.preprocess(
   (value) => (value === "" ? null : value),
@@ -156,19 +154,17 @@ export function toListaMateriais(lista: z.infer<typeof ListaMateriaisIASchema>):
 
 /**
  * Reduz um evento da IA ao sub-objeto do seu tipo. Retorna `null` para listas vazias.
- * `itensPendentes`: ids dos itens enviados numerados no prompt; traduz `gasto.itens_lista` (1..n) em ids.
+ * Gastos saem sem itens sugeridos; a sugestão é feita depois, só quando há candidatos.
  * Lança erro se o objeto do tipo estiver ausente (já barrado pelo `superRefine`).
  */
-export function toEventoExtraido(extraction: EventoIA, itensPendentes: readonly string[] = []): EventoExtraido | null {
+export function toEventoExtraido(extraction: EventoIA): EventoExtraido | null {
   switch (extraction.tipo_evento) {
     case "pendencia":
       if (extraction.pendencia) return { tipo_evento: "pendencia", dados: extraction.pendencia };
       break;
     case "gasto":
       if (extraction.gasto) {
-        const { itens_lista, ...gasto } = extraction.gasto;
-        const ids = itens_lista.map((numero) => itensPendentes[numero - 1]).filter((id) => id !== undefined);
-        return { tipo_evento: "gasto", dados: { ...gasto, itens_sugeridos: [...new Set(ids)] } };
+        return { tipo_evento: "gasto", dados: { ...extraction.gasto, itens_sugeridos: [] } };
       }
       break;
     case "diario":
@@ -185,10 +181,10 @@ export function toEventoExtraido(extraction: EventoIA, itensPendentes: readonly 
 }
 
 /** Eventos persistíveis de uma mensagem, na ordem em que a IA os devolveu (no máximo `MAX_EVENTOS_POR_MENSAGEM`). */
-export function toEventosExtraidos(extraction: Extraction, itensPendentes: readonly string[] = []): EventoExtraido[] {
+export function toEventosExtraidos(extraction: Extraction): EventoExtraido[] {
   return extraction.eventos
     .slice(0, MAX_EVENTOS_POR_MENSAGEM)
-    .map((evento) => toEventoExtraido(evento, itensPendentes))
+    .map((evento) => toEventoExtraido(evento))
     .filter((evento) => evento !== null);
 }
 
@@ -288,22 +284,9 @@ export const geminiEventoSchema = {
         },
         fornecedor_ou_recebedor: nullableString("Loja, fornecedor ou profissional que recebeu; null se ausente."),
         data_pagamento: dateString("Data do pagamento resolvida para data absoluta; null se não informada."),
-        itens_lista: {
-          type: Type.ARRAY,
-          items: { type: Type.INTEGER },
-          description:
-            "Números dos itens da 'Lista de materiais pendentes' que este gasto comprou. Vazio se nenhum corresponde ou se não houver lista.",
-        },
       },
-      required: ["descricao", "valor_total", "categoria", "fornecedor_ou_recebedor", "data_pagamento", "itens_lista"],
-      propertyOrdering: [
-        "descricao",
-        "valor_total",
-        "categoria",
-        "fornecedor_ou_recebedor",
-        "data_pagamento",
-        "itens_lista",
-      ],
+      required: ["descricao", "valor_total", "categoria", "fornecedor_ou_recebedor", "data_pagamento"],
+      propertyOrdering: ["descricao", "valor_total", "categoria", "fornecedor_ou_recebedor", "data_pagamento"],
     },
     diario: {
       type: Type.OBJECT,

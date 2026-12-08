@@ -10,6 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "tsx scripts/test-extraction.ts",
     "test:extraction": "tsx scripts/test-extraction.ts",
+    "test:live": "tsx scripts/test-extraction.ts --require-live",
     "test:rls": "psql \"${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}\" -v ON_ERROR_STOP=1 -q -f scripts/test-rls.sql",
     "check": "npm run lint && npm run typecheck && npm test",
     "db:types": "supabase gen types typescript > src/lib/db/database.types.ts",

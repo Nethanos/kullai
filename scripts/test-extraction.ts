@@ -6,10 +6,11 @@
  * Suíte offline (sempre executa): valida o schema Zod da saída da IA, a paridade
  * com o `responseSchema` enviado ao Gemini e o parser/filtros do webhook.
  *
- * Suíte live (executa quando GEMINI_API_KEY está definida em `.env.local` ou no
- * ambiente): chama o Gemini de verdade (ruído, gargalo com data relativa, gasto,
- * gasto ligado a item da lista e lista de materiais) e valida a saída. Sem chave, a suíte é reportada como SKIPPED;
- * com `--require-live`, a ausência da chave faz o script falhar.
+ * Suíte live (só com `--live`, ou `npm run test:live`): chama o Gemini de verdade
+ * (ruído, gargalo com data relativa, gasto, gasto ligado a item da lista e lista de
+ * materiais) e valida a saída. Custa dinheiro: ~8 chamadas por execução, por isso
+ * nunca roda sozinha, nem quando há GEMINI_API_KEY no `.env.local`. Com
+ * `--require-live`, a ausência da chave faz o script falhar.
  *
  * Sai com código 1 se qualquer verificação falhar.
  */
@@ -20,6 +21,7 @@ import { z } from "zod";
 import { getGeminiEnv } from "../src/env";
 import { parseMessagesUpsert } from "../src/lib/evolution/schema";
 import { extractEvent } from "../src/lib/extraction/extract";
+import { MAX_CANDIDATOS, candidatosParaGasto, palavrasChave, sugerirItensDoGasto } from "../src/lib/extraction/itens-gasto";
 import {
   CATEGORIAS_GASTO,
   DiarioSchema,
@@ -125,7 +127,6 @@ const validGasto = {
     categoria: "material",
     fornecedor_ou_recebedor: "Casa do Construtor",
     data_pagamento: null,
-    itens_lista: [2, 2, 9],
   },
   diario: null,
   lista_materiais: null,
@@ -345,13 +346,31 @@ async function offlineSuite(): Promise<void> {
     assert(!EventoIASchema.safeParse({ ...validLista, lista_materiais: null }).success, "lista null deveria falhar");
   });
 
-  await test(suite, "gasto: traduz números da lista para ids, sem repetir e ignorando fora do intervalo", () => {
-    const evento = toEventoExtraido(EventoIASchema.parse(validGasto), ["a", "b", "c"]);
+  await test(suite, "gasto sai da classificação sem itens sugeridos (sugestão é à parte)", () => {
+    const evento = toEventoExtraido(EventoIASchema.parse(validGasto));
     assert(evento?.tipo_evento === "gasto", "gasto");
-    assertEqual(evento.dados.itens_sugeridos, ["b"], "itens_sugeridos");
-    const semLista = toEventoExtraido(EventoIASchema.parse({ ...validGasto, gasto: { ...validGasto.gasto, itens_lista: undefined } }));
-    assert(semLista?.tipo_evento === "gasto", "gasto sem itens_lista");
-    assertEqual(semLista.dados.itens_sugeridos, [], "default []");
+    assertEqual(evento.dados.itens_sugeridos, [], "itens_sugeridos");
+  });
+
+  await test(suite, "itens do gasto: palavras-chave sem acento, plural e palavras vazias", () => {
+    assertEqual([...palavrasChave("Caixas de Passagem 4x2 com Tubos")], ["caixa", "passagem", "4x2", "tubo"], "palavras");
+    assertEqual([...palavrasChave("Metais e Conexões")], ["metal", "conexao"], "plural irregular");
+    assertEqual([...palavrasChave("Cabo flexível 2,5mm 20A")], ["cabo", "flexivel", "2,5", "20"], "medida separada da unidade");
+    assertEqual([...palavrasChave("Cabo 2,5 mm²")], ["cabo", "2,5"], "mm² como na lista");
+  });
+
+  await test(suite, "itens do gasto: candidatos só com palavra em comum, mais parecidos primeiro", () => {
+    const itens = [
+      { id: "cabo", descricao: "Cabo flexível 2,5mm", quantidade: 100, unidade: "m" },
+      { id: "porc", descricao: "Porcelanato 60x60 acetinado", quantidade: 38, unidade: "m²" },
+      { id: "porc2", descricao: "Porcelanato 90x90 polido", quantidade: 12, unidade: "m²" },
+      { id: "arg", descricao: "Argamassa AC-III", quantidade: 20, unidade: "sc" },
+    ];
+    assertEqual(candidatosParaGasto("Porcelanato 60x60 na Leroy", itens).map((i) => i.id), ["porc", "porc2"], "medida pesa mais");
+    assertEqual(candidatosParaGasto("Mão de obra do eletricista", itens), [], "sem candidato: não chama a IA");
+    assertEqual(candidatosParaGasto("Pagamento", itens), [], "só palavra vazia");
+    const muitos = Array.from({ length: 50 }, (_, i) => ({ ...itens[0], id: `c${i}` }));
+    assertEqual(candidatosParaGasto("cabo", muitos).length, MAX_CANDIDATOS, "limite de candidatos");
   });
 
   await test(suite, "chave do item: ignora acento, caixa, espaços e sinônimos de unidade", () => {
@@ -635,7 +654,6 @@ const REFERENCE_NOW = new Date("2026-12-07T13:00:00.000Z");
 interface LiveCase {
   name: string;
   text: string;
-  itensPendentes?: { descricao: string; quantidade: number | null; unidade: string | null }[];
   check: (extraction: Extraction) => void;
 }
 
@@ -698,21 +716,6 @@ const LIVE_CASES: LiveCase[] = [
     },
   },
   {
-    name: "gasto ligado ao item da lista → sugere o porcelanato",
-    text: "Comprei o porcelanato 60x60 na Leroy, 38 m², deu R$ 4.380,90.",
-    itensPendentes: [
-      { descricao: "Cabo flexível 2,5mm", quantidade: 100, unidade: "m" },
-      { descricao: "Porcelanato 60x60 acetinado", quantidade: 38, unidade: "m²" },
-      { descricao: "Argamassa AC-III", quantidade: 20, unidade: "sc" },
-    ],
-    check: (e) => {
-      const evento = unico(e);
-      assertEqual(evento.tipo_evento, "gasto", "tipo_evento");
-      assert(evento.gasto !== null, "gasto preenchido");
-      assertEqual(evento.gasto.itens_lista, [2], "itens_lista");
-    },
-  },
-  {
     name: "lista em texto → lista_materiais com quantidades",
     text: "Lista pra hidráulica:\n- 12 barras de tubo PVC 25mm\n- 20 joelhos 90° 25mm\n- 2 registros de gaveta 3/4",
     check: (e) => {
@@ -724,13 +727,16 @@ const LIVE_CASES: LiveCase[] = [
   },
 ];
 
-async function liveSuite(requireLive: boolean): Promise<void> {
+const ITEM_GASTO_LIVE = "gasto ligado ao item da lista → sugere o porcelanato 60x60";
+
+async function liveSuite(live: boolean, requireLive: boolean): Promise<void> {
   const suite = "live";
-  if (!process.env.GEMINI_API_KEY) {
-    const reason = "GEMINI_API_KEY ausente";
-    for (const liveCase of LIVE_CASES) {
-      if (requireLive) outcomes.push({ suite, name: liveCase.name, status: "fail", detail: reason });
-      else skip(suite, liveCase.name, reason);
+  const nomes = [...LIVE_CASES.map((liveCase) => liveCase.name), ITEM_GASTO_LIVE];
+  if (!live || !process.env.GEMINI_API_KEY) {
+    const reason = !live ? "chama o Gemini (pago): rode npm run test:live" : "GEMINI_API_KEY ausente";
+    for (const nome of nomes) {
+      if (requireLive) outcomes.push({ suite, name: nome, status: "fail", detail: reason });
+      else skip(suite, nome, reason);
     }
     return;
   }
@@ -745,7 +751,6 @@ async function liveSuite(requireLive: boolean): Promise<void> {
         text: liveCase.text,
         media: null,
         now: REFERENCE_NOW,
-        itensPendentes: liveCase.itensPendentes ?? [],
       });
       // extractEvent já valida com Zod; revalida explicitamente para o relatório.
       const reparsed = ExtractionSchema.safeParse(extraction);
@@ -758,6 +763,19 @@ async function liveSuite(requireLive: boolean): Promise<void> {
       }
     });
   }
+
+  await test(suite, ITEM_GASTO_LIVE, async () => {
+    const pendentes = [
+      { id: "cabo", descricao: "Cabo flexível 2,5mm", quantidade: 100, unidade: "m" },
+      { id: "porc60", descricao: "Porcelanato 60x60 acetinado", quantidade: 38, unidade: "m²" },
+      { id: "porc90", descricao: "Porcelanato 90x90 polido", quantidade: 12, unidade: "m²" },
+      { id: "arg", descricao: "Argamassa AC-III", quantidade: 20, unidade: "sc" },
+    ];
+    const gasto = { descricao: "Porcelanato 60x60, 38 m²", valor_total: 4380.9, fornecedor_ou_recebedor: "Leroy Merlin" };
+    const candidatos = candidatosParaGasto(gasto.descricao, pendentes);
+    const itens = await sugerirItensDoGasto({ ai, model: env.GEMINI_MODEL, gasto, candidatos });
+    assertEqual(itens, ["porc60"], "itens sugeridos");
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -766,8 +784,9 @@ async function liveSuite(requireLive: boolean): Promise<void> {
 
 async function main(): Promise<void> {
   const requireLive = process.argv.includes("--require-live");
+  const live = requireLive || process.argv.includes("--live");
   await offlineSuite();
-  await liveSuite(requireLive);
+  await liveSuite(live, requireLive);
 
   const symbol = { pass: "✔", fail: "✘", skip: "○" } as const;
   let currentSuite = "";

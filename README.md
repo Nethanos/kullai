@@ -45,7 +45,8 @@ Depois de alterar migrações: `npx supabase db reset` e `npm run db:types`.
 | `npm run build` | Build de produção (não exige variáveis de ambiente) |
 | `npm run typecheck` | Gera tipos de rota do Next e roda `tsc --noEmit` |
 | `npm run lint` | ESLint, incluindo as regras "zero `any`" e "zero `as`" |
-| `npm test` | Testes unitários: contrato da IA, planilhas, Word, diff da lista, webhook, documentos (offline sempre; Gemini real se houver `GEMINI_API_KEY`). `npm run test:extraction -- --require-live` exige a suíte live |
+| `npm test` | Testes unitários: contrato da IA, planilhas, Word, diff da lista, webhook, documentos. Não chama o Gemini |
+| `npm run test:live` | Mesmos testes + casos com o Gemini real (~7 chamadas pagas; exige `GEMINI_API_KEY`). Rode só ao mexer em prompt, schema ou modelo |
 | `npm run test:rls` | Isolamento entre clientes no banco local (RLS, privilégios, convites, código de vínculo, bucket de documentos). Roda em transação com `ROLLBACK` |
 | `npm run check` | Lint + tipos + testes unitários (o mesmo que o CI roda antes do build) |
 | `npm run seed:local` | Conta e obras de demonstração (recusa rodar fora do localhost) |
@@ -55,7 +56,7 @@ Depois de alterar migrações: `npx supabase db reset` e `npm run db:types`.
 
 `.github/workflows/ci.yml` roda em todo push para `main` e em todo pull request, sem segredos:
 
-- **app**: `npm ci`, lint, tipos, testes unitários (os casos que chamam o Gemini são pulados) e `npm run build`.
+- **app**: `npm ci`, lint, tipos, testes unitários (sem chamar o Gemini) e `npm run build`.
 - **banco**: Postgres do Supabase com todas as migrações aplicadas do zero, `test:rls` e conferência de que `database.types.ts` está em dia com as migrações (se falhar: `npm run db:types` e versione o arquivo).
 
 Dependabot (`.github/dependabot.yml`) abre PRs semanais de dependências npm (minor/patch agrupados) e mensais das actions. O SheetJS vem do CDN e é atualizado à mão.
@@ -84,7 +85,8 @@ Harness local ──POST /api/harness/simulate (dev)──────▶ proces
 - O sistema nunca envia mensagens no WhatsApp: o único endpoint da Evolution usado é `getBase64FromMediaMessage`.
 - Respostas do webhook: `200` para eventos ignorados, filtrados, vinculados, duplicados ou inseridos; `401` sem token válido; `500` em falha de processamento (a Evolution re-tenta e a idempotência evita duplicidade).
 - Documentos: PDF vai ao classificador; Word (.docx) é convertido em texto no servidor e vai ao classificador; planilhas (.xlsx, .xls, .ods, .csv) são convertidas em texto no servidor (SheetJS) e vão ao extrator de lista de materiais. Link público do Google Sheets numa mensagem também é lido. Mídias acima de 18 MB e planilhas acima de 10 MB / 2.000 linhas são recusadas.
-- Gastos: o classificador recebe os itens ainda não comprados da lista da obra e sugere quais a compra cobre.
+- Gastos: a sugestão de itens da lista é uma etapa à parte, só para gastos de material (ou "outros"). Um filtro local escolhe até 30 itens não comprados com palavras em comum com a descrição; só havendo candidatos há uma chamada curta ao Gemini (~150 tokens). A classificação não leva a lista.
+- Custo: cada chamada registra no log do servidor os tokens de entrada, saída e raciocínio (`[gemini] …`). A data e a hora ficam no fim da instrução, para o início fixo poder vir do cache do Gemini.
 - Documentos: PDF, Word e planilhas recebidos são guardados sempre; fotos só quando geram evento (nota, comprovante); áudio e texto nunca. Ficam no bucket privado `documentos` (`<obra>/<mensagem>.<ext>`, sobrescrito na retentativa) com registro em `documentos`, ligado aos eventos pela mensagem. Arquivos importados no app também. Leitura por link temporário de 60 s, só para membros da obra.
 - Aprovação automática (`obras.aprovacao_automatica`, por tipo, só o dono altera): logo depois do INSERT, os eventos desses tipos são aprovados como no botão Aprovar, com os dados da IA. Gasto liga os itens sugeridos; lista aplica todas as mudanças (comprados e ligados a gasto nunca saem). Se a aprovação falhar, o evento fica na Triagem. Vale também para listas importadas no app.
 

@@ -4,12 +4,12 @@ import { existsByMessageId, insertEventos, type EventoInserido } from "@/lib/db/
 import { guardarDocumento } from "@/lib/db/documentos";
 import { DocxError, docxParaTexto } from "@/lib/documentos/docx";
 import { deveGuardar } from "@/lib/documentos/guardar";
-import { listItensPendentesParaPrompt } from "@/lib/db/materiais";
+import { listItensPendentes } from "@/lib/db/materiais";
 import { getAprovacaoAutomatica } from "@/lib/db/obras";
 import { extractEvent, type MediaInput } from "@/lib/extraction/extract";
 import { getGemini } from "@/lib/extraction/gemini";
-import { MAX_ITENS_PENDENTES_PROMPT } from "@/lib/extraction/prompt";
-import { toEventosExtraidos, type TipoEventoAcionavel, type TipoMidia } from "@/lib/extraction/schema";
+import { MAX_ITENS_PENDENTES, candidatosParaGasto, sugerirItensDoGasto, type ItemPendente } from "@/lib/extraction/itens-gasto";
+import { toEventosExtraidos, type EventoExtraido, type TipoEventoAcionavel, type TipoMidia } from "@/lib/extraction/schema";
 import { baseMime, isDocxMime, isPlanilhaMime } from "@/lib/materiais/arquivo";
 import { baixarGoogleSheets, extractGoogleSheetsId } from "@/lib/materiais/google-sheets";
 import { importarPlanilha } from "@/lib/materiais/importar";
@@ -124,17 +124,14 @@ export async function processIncomingMessage(
     mediaParaIA = null;
   }
 
-  const itensPendentes = await listItensPendentesParaPrompt(db, message.obraId, MAX_ITENS_PENDENTES_PROMPT);
   const { ai, model } = getGemini();
-  const extraction = await extractEvent({ ai, model, text, media: mediaParaIA, now, itensPendentes });
+  const extraction = await extractEvent({ ai, model, text, media: mediaParaIA, now });
 
-  const eventos = toEventosExtraidos(
-    extraction,
-    itensPendentes.map((item) => item.id),
-  );
-  if (eventos.length === 0) {
+  const extraidos = toEventosExtraidos(extraction);
+  if (extraidos.length === 0) {
     return { status: "filtered" };
   }
+  const eventos = await comItensSugeridos(db, message.obraId, extraidos);
   // Foto só é guardada quando virou evento (nota, comprovante); documentos já foram guardados.
   if (media && message.tipoMidia === "imagem") await guardarMidia(db, message, media);
 
@@ -180,5 +177,42 @@ async function guardarMidia(db: Db, message: IncomingMessage, media: MediaInput)
       bytes: new Uint8Array(Buffer.from(media.base64, "base64")),
     },
     { sobrescrever: true },
+  );
+}
+
+/** Gastos que podem ter comprado itens da lista (mão de obra e taxas não). */
+const podeTerItens = (evento: EventoExtraido) =>
+  evento.tipo_evento === "gasto" && (evento.dados.categoria === "material" || evento.dados.categoria === "outros");
+
+/**
+ * Sugere itens da lista de materiais para os gastos da mensagem. A lista só é lida
+ * se houver gasto de material, e a IA só é chamada quando o filtro local acha
+ * candidatos. Falha aqui não perde o gasto: ele vai à Triagem sem sugestão.
+ */
+async function comItensSugeridos(db: Db, obraId: string, eventos: EventoExtraido[]): Promise<EventoExtraido[]> {
+  if (!eventos.some(podeTerItens)) return eventos;
+  let pendentes: ItemPendente[];
+  try {
+    pendentes = await listItensPendentes(db, obraId, MAX_ITENS_PENDENTES);
+  } catch (error) {
+    console.warn("[ingestion] itens pendentes indisponíveis; gasto segue sem sugestão", error);
+    return eventos;
+  }
+  if (pendentes.length === 0) return eventos;
+
+  const { ai, model } = getGemini();
+  return Promise.all(
+    eventos.map(async (evento) => {
+      if (evento.tipo_evento !== "gasto" || !podeTerItens(evento)) return evento;
+      const candidatos = candidatosParaGasto(evento.dados.descricao, pendentes);
+      if (candidatos.length === 0) return evento;
+      try {
+        const itens = await sugerirItensDoGasto({ ai, model, gasto: evento.dados, candidatos });
+        return { ...evento, dados: { ...evento.dados, itens_sugeridos: itens } };
+      } catch (error) {
+        console.warn("[ingestion] sugestão de itens falhou; gasto segue sem sugestão", error);
+        return evento;
+      }
+    }),
   );
 }

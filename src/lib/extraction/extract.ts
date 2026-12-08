@@ -1,6 +1,6 @@
 import { ThinkingLevel, type GoogleGenAI, type Part, type Schema } from "@google/genai";
 import type { z } from "zod";
-import { buildSystemInstruction, type ItemPendentePrompt } from "./prompt";
+import { buildSystemInstruction } from "./prompt";
 import { ExtractionSchema, geminiResponseSchema, type Extraction } from "./schema";
 
 /** Limite de payload inline do Gemini é 20MB por requisição; reservamos margem para texto/instrução. */
@@ -21,8 +21,6 @@ export interface ExtractInput {
   media: MediaInput | null;
   /** Instante de referência para resolver datas relativas. */
   now: Date;
-  /** Itens pendentes da lista de materiais da obra, numerados no prompt para sugerir vínculo com gastos. */
-  itensPendentes?: readonly ItemPendentePrompt[];
 }
 
 /** Remove parâmetros do mimetype (`audio/ogg; codecs=opus` → `audio/ogg`), mantendo o tipo original. */
@@ -72,6 +70,28 @@ export interface GenerateJsonInput<T> {
   responseSchema: Schema;
   zodSchema: z.ZodType<T>;
   maxOutputTokens?: number;
+  /** Nome da chamada no log de uso (ex.: "classificação", "lista"). */
+  rotulo: string;
+}
+
+interface UsoGemini {
+  promptTokenCount?: number;
+  cachedContentTokenCount?: number;
+  candidatesTokenCount?: number;
+  thoughtsTokenCount?: number;
+}
+
+/**
+ * Tokens de cada chamada no log do servidor: entrada (e quanto veio do cache), saída e
+ * raciocínio. É a base para acompanhar custo; os valores vêm da própria API.
+ */
+function registrarUso(rotulo: string, model: string, uso: UsoGemini | undefined): void {
+  if (uso === undefined) return;
+  const entrada = uso.promptTokenCount ?? 0;
+  const cache = uso.cachedContentTokenCount ?? 0;
+  console.info(
+    `[gemini] ${rotulo} (${model}): entrada ${entrada}${cache > 0 ? ` (${cache} do cache)` : ""}, saída ${uso.candidatesTokenCount ?? 0}, raciocínio ${uso.thoughtsTokenCount ?? 0}`,
+  );
 }
 
 /** Chamada ao Gemini com saída estruturada, sempre validada com Zod antes de ser devolvida. */
@@ -83,6 +103,7 @@ export async function generateJson<T>({
   responseSchema,
   zodSchema,
   maxOutputTokens,
+  rotulo,
 }: GenerateJsonInput<T>): Promise<T> {
   const response = await ai.models.generateContent({
     model,
@@ -97,6 +118,8 @@ export async function generateJson<T>({
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     },
   });
+
+  registrarUso(rotulo, model, response.usageMetadata);
 
   const raw = response.text;
   if (raw === undefined || raw.trim() === "") {
@@ -125,14 +148,15 @@ export async function generateJson<T>({
  * Classifica e extrai dados estruturados de uma mensagem (texto e/ou mídia) via Gemini.
  * A resposta é sempre validada com Zod antes de ser devolvida.
  */
-export async function extractEvent({ ai, model, text, media, now, itensPendentes = [] }: ExtractInput): Promise<Extraction> {
+export async function extractEvent({ ai, model, text, media, now }: ExtractInput): Promise<Extraction> {
   return generateJson({
     ai,
     model,
     parts: buildParts(text, media),
-    systemInstruction: buildSystemInstruction(now, itensPendentes),
+    systemInstruction: buildSystemInstruction(now),
     responseSchema: geminiResponseSchema,
     zodSchema: ExtractionSchema,
     maxOutputTokens: 32768,
+    rotulo: "classificação",
   });
 }
