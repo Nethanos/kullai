@@ -1,7 +1,8 @@
-import { ThinkingLevel, type GoogleGenAI, type Part, type Schema } from "@google/genai";
+import { ThinkingLevel, type GenerateContentResponse, type GoogleGenAI, type Part, type Schema } from "@google/genai";
 import type { z } from "zod";
 import { buildSystemInstruction } from "./prompt";
 import { ExtractionSchema, geminiResponseSchema, type Extraction } from "./schema";
+import { reportUsage, usageRecord } from "./usage";
 
 /** Gemini's inline payload limit is 20MB per request; we keep a margin for text/instruction. */
 export const MAX_INLINE_MEDIA_BYTES = 18 * 1024 * 1024;
@@ -70,28 +71,8 @@ export interface GenerateJsonInput<T> {
   responseSchema: Schema;
   zodSchema: z.ZodType<T>;
   maxOutputTokens?: number;
-  /** Call name in the usage log (e.g. "classification", "list"). */
+  /** Call name in the usage record (e.g. "classification", "list"). */
   label: string;
-}
-
-interface GeminiUsage {
-  promptTokenCount?: number;
-  cachedContentTokenCount?: number;
-  candidatesTokenCount?: number;
-  thoughtsTokenCount?: number;
-}
-
-/**
- * Tokens of each call in the server log: input (and how much came from the cache), output and
- * thinking. It's the basis for tracking cost; the values come from the API itself.
- */
-function logUsage(label: string, model: string, usage: GeminiUsage | undefined): void {
-  if (usage === undefined) return;
-  const input = usage.promptTokenCount ?? 0;
-  const cache = usage.cachedContentTokenCount ?? 0;
-  console.info(
-    `[gemini] ${label} (${model}): input ${input}${cache > 0 ? ` (${cache} cached)` : ""}, output ${usage.candidatesTokenCount ?? 0}, thinking ${usage.thoughtsTokenCount ?? 0}`,
-  );
 }
 
 /** Gemini call with structured output, always validated with Zod before being returned. */
@@ -105,6 +86,7 @@ export async function generateJson<T>({
   maxOutputTokens,
   label,
 }: GenerateJsonInput<T>): Promise<T> {
+  const started = performance.now();
   const response = await ai.models.generateContent({
     model,
     contents: [{ role: "user", parts }],
@@ -118,9 +100,21 @@ export async function generateJson<T>({
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     },
   });
+  const latencyMs = performance.now() - started;
 
-  logUsage(label, model, response.usageMetadata);
+  // Tokens are billed even when the answer is rejected: usage is reported in both cases.
+  let parsed: T;
+  try {
+    parsed = parseResponse(response, zodSchema);
+  } catch (error) {
+    await reportUsage(usageRecord(label, model, response.usageMetadata, latencyMs, false));
+    throw error;
+  }
+  await reportUsage(usageRecord(label, model, response.usageMetadata, latencyMs, true));
+  return parsed;
+}
 
+function parseResponse<T>(response: GenerateContentResponse, zodSchema: z.ZodType<T>): T {
   const raw = response.text;
   if (raw === undefined || raw.trim() === "") {
     const reason = response.candidates?.[0]?.finishReason ?? "unknown";

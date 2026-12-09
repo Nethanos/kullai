@@ -23,7 +23,41 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "documents": {
+            "ai_model_prices": {
+                  Row: {
+                    "audio_input_usd": number | null,"cached_input_usd": number,"input_usd": number,"model": string,"output_usd": number,"source": string,"valid_from": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "audio_input_usd"?: number | null,"cached_input_usd": number,"input_usd": number,"model": string,"output_usd": number,"source": string,"valid_from": string
+                  }
+                  Update: {
+                    "audio_input_usd"?: number | null,"cached_input_usd"?: number,"input_usd"?: number,"model"?: string,"output_usd"?: number,"source"?: string,"valid_from"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"ai_usage": {
+                  Row: {
+                    "audio_tokens": number,"cached_tokens": number,"created_at": string,"id": number,"input_by_modality": NonNullable<Json>,"input_tokens": number,"latency_ms": number,"media_type": string | null,"message_id": string | null,"model": string,"ok": boolean,"operation": string,"output_tokens": number,"project_id": string | null,"source": string,"thinking_tokens": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "audio_tokens"?: number,"cached_tokens"?: number,"created_at"?: string,"id"?: never,"input_by_modality"?: NonNullable<Json>,"input_tokens": number,"latency_ms": number,"media_type"?: string | null,"message_id"?: string | null,"model": string,"ok": boolean,"operation": string,"output_tokens": number,"project_id"?: string | null,"source": string,"thinking_tokens"?: number
+                  }
+                  Update: {
+                    "audio_tokens"?: number,"cached_tokens"?: number,"created_at"?: string,"id"?: never,"input_by_modality"?: NonNullable<Json>,"input_tokens"?: number,"latency_ms"?: number,"media_type"?: string | null,"message_id"?: string | null,"model"?: string,"ok"?: boolean,"operation"?: string,"output_tokens"?: number,"project_id"?: string | null,"source"?: string,"thinking_tokens"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "ai_usage_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"documents": {
                   Row: {
                     "created_at": string,"file_name": string | null,"id": string,"media_type": string,"mime_type": string,"project_id": string,"sender": string,"size_bytes": number,"storage_path": string,"whatsapp_message_id": string
                   }
@@ -111,14 +145,14 @@ isOneToOne: false
                   ]
                 },"project_events": {
                   Row: {
-                    "created_at": string,"done": boolean,"event_type": string,"extracted_data": NonNullable<Json>,"id": string,"media_type": string,"original_text": string,"part": number,"project_id": string,"sender": string,"status": string,"whatsapp_message_id": string
+                    "ai_extracted_data": Json | null,"created_at": string,"done": boolean,"event_type": string,"extracted_data": NonNullable<Json>,"id": string,"media_type": string,"original_text": string,"part": number,"project_id": string,"sender": string,"status": string,"whatsapp_message_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"done"?: boolean,"event_type": string,"extracted_data": NonNullable<Json>,"id"?: string,"media_type": string,"original_text": string,"part"?: number,"project_id": string,"sender": string,"status"?: string,"whatsapp_message_id": string
+                    "ai_extracted_data"?: Json | null,"created_at"?: string,"done"?: boolean,"event_type": string,"extracted_data": NonNullable<Json>,"id"?: string,"media_type": string,"original_text": string,"part"?: number,"project_id": string,"sender": string,"status"?: string,"whatsapp_message_id": string
                   }
                   Update: {
-                    "created_at"?: string,"done"?: boolean,"event_type"?: string,"extracted_data"?: NonNullable<Json>,"id"?: string,"media_type"?: string,"original_text"?: string,"part"?: number,"project_id"?: string,"sender"?: string,"status"?: string,"whatsapp_message_id"?: string
+                    "ai_extracted_data"?: Json | null,"created_at"?: string,"done"?: boolean,"event_type"?: string,"extracted_data"?: NonNullable<Json>,"id"?: string,"media_type"?: string,"original_text"?: string,"part"?: number,"project_id"?: string,"sender"?: string,"status"?: string,"whatsapp_message_id"?: string
                   }
                   Relationships: [
                     {
@@ -210,7 +244,21 @@ isOneToOne: false
                 }
           }
           Views: {
-            [_ in never]: never
+            "ai_usage_costs": {
+                  Row: {
+                    "audio_tokens": number,"cached_tokens": number,"cost_usd": number | null,"created_at": string,"id": number,"input_by_modality": NonNullable<Json>,"input_tokens": number,"latency_ms": number,"media_type": string | null,"message_id": string | null,"model": string,"ok": boolean,"operation": string,"output_tokens": number,"price_valid_from": string | null,"project_id": string | null,"source": string,"thinking_tokens": number
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "ai_usage_project_id_fkey"
+      columns: ["project_id"]
+isOneToOne: false
+      referencedRelation: "projects"
+      referencedColumns: ["id"]
+    }
+                  ]
+                }
           }
           Functions: {
             "accept_invite":

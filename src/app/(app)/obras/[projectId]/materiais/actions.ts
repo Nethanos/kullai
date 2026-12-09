@@ -4,12 +4,15 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { aiUsageSink } from "@/lib/db/ai-usage";
+import { getServiceDb } from "@/lib/db/client";
 import { insertEvents } from "@/lib/db/events";
 import { storeDocument } from "@/lib/db/documents";
 import { DocxError, docxToText } from "@/lib/documents/docx";
 import { setMaterialPurchased } from "@/lib/db/materials";
 import { ExtractionError } from "@/lib/extraction/extract";
 import { getGemini } from "@/lib/extraction/gemini";
+import { withUsageSink } from "@/lib/extraction/usage";
 import { extractListFromMedia, extractListFromSpreadsheet } from "@/lib/extraction/materials-list";
 import type { MaterialsList, MediaType } from "@/lib/extraction/schema";
 import { documentKind } from "@/lib/materials/file-types";
@@ -55,6 +58,7 @@ interface ImportedFile {
  */
 async function registerProposal(
   projectId: string,
+  whatsappMessageId: string,
   list: MaterialsList,
   summary: string,
   mediaType: Extract<MediaType, "image" | "document">,
@@ -62,7 +66,6 @@ async function registerProposal(
 ): Promise<string> {
   const { db, user, project } = await getProjectContext(projectId);
   const { data: profile } = await db.from("profiles").select("name").eq("id", user.id).maybeSingle();
-  const whatsappMessageId = `app:${randomUUID()}`;
   const sender = profile?.name ?? user.email;
   // The imported file also goes to the Documents tab (RLS: only `app-...` in a project the user is a member of).
   await storeDocument(db, { projectId, whatsappMessageId, sender, mediaType, ...file }, { overwrite: false });
@@ -78,6 +81,12 @@ async function registerProposal(
   const applied = await autoApprove(db, projectId, inserted, new Set(project.auto_approve_types));
   revalidatePath(`/obras/${projectId}`, "layout");
   return applied.length > 0 ? `/obras/${projectId}/materiais` : `/obras/${projectId}`;
+}
+
+/** Runs the AI calls of an import with their usage stored in `ai_usage` (source "app"). */
+function withAiUsage<T>(projectId: string, importId: string, mediaType: "image" | "document", fn: () => Promise<T>): Promise<T> {
+  const sink = aiUsageSink(getServiceDb(), { projectId, messageId: importId, source: "app", mediaType });
+  return withUsageSink(sink, fn);
 }
 
 export async function importFileAction(_prev: ImportState, form: FormData): Promise<ImportState> {
@@ -97,34 +106,43 @@ export async function importFileAction(_prev: ImportState, form: FormData): Prom
     return { error: "Formato não aceito. Use .xlsx, .xls, .ods, .csv, .docx, PDF ou foto da lista." };
   }
 
+  // Same id for the import's event, document and AI usage records.
+  const importId = `app:${randomUUID()}`;
+  const mediaType: "image" | "document" = isImage ? "image" : "document";
   let destination: string;
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const imported: ImportedFile = { bytes, mimeType: docType?.mimeType ?? file.type, fileName: file.name };
     const now = new Date();
     if (docType?.kind === "spreadsheet") {
-      const result = await importSpreadsheet({ bytes, csv: docType.mimeType.includes("csv"), fileName: file.name, now });
+      const result = await withAiUsage(projectId.data, importId, mediaType, () =>
+        importSpreadsheet({ bytes, csv: docType.mimeType.includes("csv"), fileName: file.name, now }),
+      );
       if (result === null) return { error: NOT_A_LIST };
-      destination = await registerProposal(projectId.data, result.list, result.summary, "document", imported);
+      destination = await registerProposal(projectId.data, importId, result.list, result.summary, "document", imported);
     } else if (docType?.kind === "docx") {
       const { text } = docxToText(bytes);
       const { ai, model } = getGemini();
-      const list = await extractListFromSpreadsheet({ ai, model, chunks: [text], fileName: file.name, now, source: "text" });
+      const list = await withAiUsage(projectId.data, importId, mediaType, () =>
+        extractListFromSpreadsheet({ ai, model, chunks: [text], fileName: file.name, now, source: "text" }),
+      );
       if (list === null) return { error: NOT_A_LIST };
       const items = list.items.length === 1 ? "1 item" : `${list.items.length} itens`;
-      destination = await registerProposal(projectId.data, list, `Arquivo: ${file.name} (${items})`, "document", imported);
+      destination = await registerProposal(projectId.data, importId, list, `Arquivo: ${file.name} (${items})`, "document", imported);
     } else {
       const { ai, model } = getGemini();
-      const list = await extractListFromMedia({
-        ai,
-        model,
-        media: { base64: Buffer.from(bytes).toString("base64"), mimeType: docType?.mimeType ?? file.type },
-        fileName: file.name,
-        now,
-      });
+      const list = await withAiUsage(projectId.data, importId, mediaType, () =>
+        extractListFromMedia({
+          ai,
+          model,
+          media: { base64: Buffer.from(bytes).toString("base64"), mimeType: docType?.mimeType ?? file.type },
+          fileName: file.name,
+          now,
+        }),
+      );
       if (list === null) return { error: NOT_A_LIST };
       const items = list.items.length === 1 ? "1 item" : `${list.items.length} itens`;
-      destination = await registerProposal(projectId.data, list, `Arquivo: ${file.name} (${items})`, isImage ? "image" : "document", imported);
+      destination = await registerProposal(projectId.data, importId, list, `Arquivo: ${file.name} (${items})`, mediaType, imported);
     }
   } catch (error) {
     return { error: importErrorMessage(error) };
@@ -154,11 +172,14 @@ export async function importLinkAction(_prev: ImportState, form: FormData): Prom
     };
   }
 
+  const importId = `app:${randomUUID()}`;
   let destination: string;
   try {
-    const result = await importSpreadsheet({ bytes: download.bytes, csv: false, fileName: "Google Sheets", now: new Date() });
+    const result = await withAiUsage(projectId.data, importId, "document", () =>
+      importSpreadsheet({ bytes: download.bytes, csv: false, fileName: "Google Sheets", now: new Date() }),
+    );
     if (result === null) return { error: NOT_A_LIST };
-    destination = await registerProposal(projectId.data, result.list, result.summary, "document", {
+    destination = await registerProposal(projectId.data, importId, result.list, result.summary, "document", {
       bytes: download.bytes,
       mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       fileName: "Google Sheets.xlsx",

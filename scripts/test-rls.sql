@@ -359,6 +359,44 @@ SELECT pg_temp.ok(pg_temp.blocked($q$DELETE FROM public.documents$q$) OR (SELECT
 RESET ROLE;
 
 -- ---------------------------------------------------------------------------
+-- AI usage and the AI's original extraction
+-- ---------------------------------------------------------------------------
+
+-- Ingestion (superuser) records a call and a new event keeps what the AI extracted.
+INSERT INTO public.ai_usage (project_id, message_id, source, media_type, operation, model, input_tokens, output_tokens, latency_ms, ok)
+SELECT id, 'msg-usage', 'whatsapp', 'text', 'classification', 'gemini-3.1-flash-lite', 1000, 100, 900, true FROM t_projects WHERE name = 'Project A';
+INSERT INTO public.project_events (project_id, whatsapp_message_id, sender, media_type, event_type, extracted_data, original_text)
+SELECT id, 'msg-ai-original', 'Someone', 'text', 'daily_log', '{"area":"Kitchen","progress":"x","crew":null}', 'x' FROM t_projects WHERE name = 'Project A';
+SELECT pg_temp.ok(
+  (SELECT ai_extracted_data = extracted_data FROM public.project_events WHERE whatsapp_message_id = 'msg-ai-original'),
+  'insert keeps the AI''s original extraction'
+);
+SELECT pg_temp.ok(
+  (SELECT round(cost_usd, 6) FROM public.ai_usage_costs WHERE message_id = 'msg-usage') = 0.000400,
+  'cost view applies the model price'
+);
+
+SELECT pg_temp.as_user('aaaaaaaa-0000-4000-8000-000000000001');
+SELECT pg_temp.ok(pg_temp.blocked('SELECT count(*) FROM public.ai_usage'), 'users cannot read AI usage');
+SELECT pg_temp.ok(pg_temp.blocked('SELECT count(*) FROM public.ai_usage_costs'), 'users cannot read AI costs');
+SELECT pg_temp.ok(pg_temp.blocked('SELECT count(*) FROM public.ai_model_prices'), 'users cannot read model prices');
+SELECT pg_temp.ok(
+  pg_temp.blocked($q$INSERT INTO public.ai_usage (source, operation, model, input_tokens, output_tokens, latency_ms, ok) VALUES ('app', 'x', 'x', 0, 0, 0, true)$q$),
+  'users cannot write AI usage'
+);
+UPDATE public.project_events SET extracted_data = '{"area":"Living room","progress":"y","crew":null}' WHERE whatsapp_message_id = 'msg-ai-original';
+SELECT pg_temp.ok(
+  pg_temp.blocked($q$UPDATE public.project_events SET ai_extracted_data = extracted_data WHERE whatsapp_message_id = 'msg-ai-original'$q$),
+  'users cannot rewrite the AI''s original extraction'
+);
+RESET ROLE;
+SELECT pg_temp.ok(
+  (SELECT ai_extracted_data ->> 'area' = 'Kitchen' AND extracted_data ->> 'area' = 'Living room'
+   FROM public.project_events WHERE whatsapp_message_id = 'msg-ai-original'),
+  'Triage edit changes extracted_data and keeps the original'
+);
+
+-- ---------------------------------------------------------------------------
 -- Anonymous
 -- ---------------------------------------------------------------------------
 

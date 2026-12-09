@@ -16,7 +16,7 @@
  */
 import { existsSync } from "node:fs";
 import { deflateRawSync } from "node:zlib";
-import { GoogleGenAI, type Schema } from "@google/genai";
+import { GoogleGenAI, MediaModality, type Schema } from "@google/genai";
 import { z } from "zod";
 import { getGeminiEnv } from "../src/env";
 import { parseMessagesUpsert } from "../src/lib/evolution/schema";
@@ -61,6 +61,7 @@ import {
 import { extractGoogleSheetsId } from "../src/lib/materials/google-sheets";
 import { summarizeMaterials } from "../src/lib/materials/summary";
 import { extractLinkCode } from "../src/lib/projects/link-code";
+import { usageRecord } from "../src/lib/extraction/usage";
 
 if (existsSync(".env.local")) process.loadEnvFile(".env.local");
 
@@ -641,6 +642,33 @@ async function offlineSuite(): Promise<void> {
     assertEqual(parseDecimalInput("R$ 80"), 80, "R$ 80");
     assertEqual(parseDecimalInput("99.9"), 99.9, "99.9");
     assertEqual(parseDecimalInput("abc"), null, "abc");
+  });
+
+  await test(suite, "usage record: tokens per modality, audio, cache and thinking", () => {
+    const record = usageRecord(
+      "classification",
+      "gemini-x",
+      {
+        promptTokenCount: 2500,
+        cachedContentTokenCount: 1000,
+        candidatesTokenCount: 300,
+        thoughtsTokenCount: 120,
+        promptTokensDetails: [
+          { modality: MediaModality.TEXT, tokenCount: 1540 },
+          { modality: MediaModality.AUDIO, tokenCount: 960 },
+        ],
+      },
+      1234.6,
+      true,
+    );
+    assertEqual(
+      [record.inputTokens, record.cachedTokens, record.audioTokens, record.outputTokens, record.thinkingTokens, record.latencyMs],
+      [2500, 1000, 960, 300, 120, 1235],
+      "counts",
+    );
+    assertEqual(record.inputByModality, { TEXT: 1540, AUDIO: 960 }, "per modality");
+    const empty = usageRecord("list", "gemini-x", undefined, -5, false);
+    assertEqual([empty.inputTokens, empty.audioTokens, empty.latencyMs, empty.ok], [0, 0, 0, false], "missing metadata");
   });
 }
 

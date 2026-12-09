@@ -1,4 +1,5 @@
 import "server-only";
+import { aiUsageSink } from "@/lib/db/ai-usage";
 import { getServiceDb, type Db } from "@/lib/db/client";
 import { existsByMessageId, insertEvents, type InsertedEvent } from "@/lib/db/events";
 import { storeDocument } from "@/lib/db/documents";
@@ -7,6 +8,7 @@ import { shouldStore } from "@/lib/documents/storage";
 import { listPendingItems } from "@/lib/db/materials";
 import { getAutoApproveTypes } from "@/lib/db/projects";
 import { extractEvent, type MediaInput } from "@/lib/extraction/extract";
+import { withUsageSink } from "@/lib/extraction/usage";
 import { getGemini } from "@/lib/extraction/gemini";
 import { MAX_PENDING_ITEMS, candidatesForExpense, suggestExpenseItems, type PendingItem } from "@/lib/extraction/expense-items";
 import { toExtractedEvents, type ExtractedEvent, type ActionableEventType, type MediaType } from "@/lib/extraction/schema";
@@ -73,6 +75,17 @@ export async function processIncomingMessage(
   if (await existsByMessageId(db, message.messageId)) {
     return { status: "duplicate" };
   }
+  // Every model call of this message (even ignored messages) is stored in `ai_usage`.
+  const sink = aiUsageSink(db, {
+    projectId: message.projectId,
+    messageId: message.messageId,
+    source: "whatsapp",
+    mediaType: message.mediaType,
+  });
+  return withUsageSink(sink, () => processNewMessage(db, message, now));
+}
+
+async function processNewMessage(db: Db, message: IncomingMessage, now: Date): Promise<IngestionResult> {
 
   const media = message.loadMedia ? await message.loadMedia() : null;
   const caption = message.text?.trim() ?? "";

@@ -15,9 +15,10 @@ Next.js 16 (App Router, Cache Components, `proxy.ts`), TypeScript strict, Tailwi
 - `project_members`: quem cria a obra é `owner`; o dono gera links de convite (uso único, 7 dias) e os convidados entram como `member`.
 - `project_events`: cada evento pertence a uma obra (`project_id`). Tipos: pendência, gasto, diário e `materials_list` (proposta de lista vinda de planilha). Uma mensagem pode gerar vários eventos (ex.: áudio com um gasto e uma pendência), numerados por `parte`.
 - `materials`: lista de materiais prevista da obra (item, unidade, quantidade, unitário, total, comprado). `expense_materials` liga gastos aprovados aos itens que eles compraram.
+- `ai_usage`: uma linha por chamada à IA (tokens informados pela própria API, por modalidade, tempo e se a resposta foi aceita), ligada à obra e à mensagem, inclusive mensagens ignoradas. `ai_model_prices` guarda o preço por modelo e data; a view `ai_usage_costs` calcula o custo. `project_events.ai_extracted_data` congela o que a IA extraiu, para comparar com o que a Triagem aprovou. Só o servidor lê e escreve.
 - O isolamento é feito por **RLS no Postgres**: a interface usa a anon key com a sessão do usuário; a service role só é usada pela ingestão. Privilégios de coluna limitam o que o usuário pode alterar (ex.: só `status`, `concluido` e `extracted_data` em eventos; nunca o grupo vinculado).
 
-Migrações em `supabase/migrations/` (`001_init.sql`, `002_multi_project.sql`, `003_materials.sql`, `004_events_per_message.sql`, `005_auto_approval.sql`, `006_documents.sql`).
+Migrações em `supabase/migrations/` (`001_init.sql`, `002_multi_project.sql`, `003_materials.sql`, `004_events_per_message.sql`, `005_auto_approval.sql`, `006_documents.sql`, `007_ai_usage.sql`).
 
 ## Setup local
 
@@ -48,6 +49,7 @@ Depois de alterar migrações: `npx supabase db reset` e `npm run db:types`.
 | `npm test` | Testes unitários: contrato da IA, planilhas, Word, diff da lista, webhook, documentos. Não chama o Gemini |
 | `npm run test:live` | Mesmos testes + casos com o Gemini real (~7 chamadas pagas; exige `GEMINI_API_KEY`). Rode só ao mexer em prompt, schema ou modelo |
 | `npm run test:rls` | Isolamento entre clientes no banco local (RLS, privilégios, convites, código de vínculo, bucket de documentos). Roda em transação com `ROLLBACK` |
+| `npm run ai:costs` | Relatório de custo e qualidade da IA: custo por obra, por operação e mídia (média, p50, p95), tokens por modelo e quanto a Triagem corrige. Variáveis `-- -v days=30 -v usd_brl=5.69`; `DATABASE_URL` aponta para outro banco (só leitura) |
 | `npm run check` | Lint + tipos + testes unitários (o mesmo que o CI roda antes do build) |
 | `npm run seed:local` | Conta e obras de demonstração (recusa rodar fora do localhost) |
 | `npm run db:types` | Regenera `src/lib/db/database.types.ts` a partir do banco local |
