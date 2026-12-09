@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Ellipsis,
   FolderOpen,
+  House,
   Inbox,
   LayoutGrid,
   NotebookPen,
@@ -17,23 +18,23 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-type Segment = "" | "/gargalos" | "/materiais" | "/financeiro" | "/diario" | "/documentos" | "/configuracoes";
+type Segment = "" | "/triagem" | "/gargalos" | "/materiais" | "/financeiro" | "/diario" | "/documentos" | "/configuracoes";
 
 /**
- * Bar tabs. `ifRoom`: only shown when there is space (from 480 px, when
- * "Documentos" fits whole); on narrow screens they live in the "Mais" sheet.
+ * Bar tabs. `ifRoom`: only shown when there is space (from 480 px); on narrow screens
+ * it lives in the "Mais" sheet.
  */
 const TABS: ReadonlyArray<{ segment: Segment; label: string; icon: LucideIcon; ifRoom: boolean }> = [
-  { segment: "", label: "Triagem", icon: Inbox, ifRoom: false },
-  { segment: "/gargalos", label: "Gargalos", icon: TriangleExclamationPoint, ifRoom: false },
-  { segment: "/diario", label: "Diário", icon: NotebookPen, ifRoom: true },
+  { segment: "", label: "Resumo", icon: House, ifRoom: false },
+  { segment: "/triagem", label: "Triagem", icon: Inbox, ifRoom: false },
+  { segment: "/gargalos", label: "Gargalos", icon: TriangleExclamationPoint, ifRoom: true },
   { segment: "/materiais", label: "Materiais", icon: ClipboardList, ifRoom: false },
   { segment: "/financeiro", label: "Financeiro", icon: Wallet, ifRoom: false },
-  { segment: "/documentos", label: "Documentos", icon: FolderOpen, ifRoom: true },
 ];
 
-/** "Mais" sheet (narrow screens only). Settings is also behind the gear at the top. */
-const MORE: ReadonlyArray<{ segment: Segment; label: string; description: string; icon: LucideIcon }> = [
+/** "Mais" sheet. `narrowOnly`: listed only while its tab is hidden. Settings is also behind the gear at the top. */
+const MORE: ReadonlyArray<{ segment: Segment; label: string; description: string; icon: LucideIcon; narrowOnly?: boolean }> = [
+  { segment: "/gargalos", label: "Gargalos", description: "Pendências e o que trava a obra", icon: TriangleExclamationPoint, narrowOnly: true },
   { segment: "/diario", label: "Diário", description: "Avanço da obra por dia", icon: NotebookPen },
   { segment: "/documentos", label: "Documentos", description: "Notas, comprovantes e arquivos", icon: FolderOpen },
   { segment: "/configuracoes", label: "Configurações", description: "Grupo, aprovação automática e acesso", icon: Settings },
@@ -41,13 +42,27 @@ const MORE: ReadonlyArray<{ segment: Segment; label: string; description: string
 
 const itemClass = "relative flex h-16 flex-col items-center justify-center gap-1 text-xs font-medium transition-colors";
 
-function Indicator({ active }: { active: boolean }) {
-  return <span aria-hidden className={`absolute inset-x-5 top-0 h-[3px] rounded-b ${active ? "bg-grafite" : "bg-transparent"}`} />;
+/** `narrowOnly`: shown only below 480 px (the "Mais" tab when its section has no tab of its own there). */
+function Indicator({ active, narrowOnly = false }: { active: boolean; narrowOnly?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`absolute inset-x-5 top-0 h-[3px] rounded-b ${active ? "bg-grafite" : "bg-transparent"} ${
+        narrowOnly ? "min-[480px]:bg-transparent" : ""
+      }`}
+    />
+  );
 }
 
 /** Every section, in the desktop sidebar (from `lg`), where they all fit. */
 const SIDE: ReadonlyArray<{ segment: Segment; label: string; icon: LucideIcon }> = [
-  ...TABS,
+  { segment: "", label: "Resumo", icon: House },
+  { segment: "/triagem", label: "Triagem", icon: Inbox },
+  { segment: "/gargalos", label: "Gargalos", icon: TriangleExclamationPoint },
+  { segment: "/diario", label: "Diário", icon: NotebookPen },
+  { segment: "/materiais", label: "Materiais", icon: ClipboardList },
+  { segment: "/financeiro", label: "Financeiro", icon: Wallet },
+  { segment: "/documentos", label: "Documentos", icon: FolderOpen },
   { segment: "/configuracoes", label: "Configurações", icon: Settings },
 ];
 
@@ -118,7 +133,8 @@ export function BottomNav({ projectId }: { projectId: string }) {
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const isActive = useIsActive(projectId);
-  const moreActive = MORE.some(({ segment }) => isActive(segment));
+  const moreActive = MORE.some(({ segment, narrowOnly }) => !narrowOnly && isActive(segment));
+  const narrowMoreActive = MORE.some(({ segment, narrowOnly }) => narrowOnly && isActive(segment));
 
   // Close the sheet on page change (tapped link or browser back).
   useEffect(() => {
@@ -148,7 +164,7 @@ export function BottomNav({ projectId }: { projectId: string }) {
               </li>
             );
           })}
-          <li className="min-[480px]:hidden">
+          <li>
             <button
               type="button"
               aria-haspopup="dialog"
@@ -157,10 +173,16 @@ export function BottomNav({ projectId }: { projectId: string }) {
                 sheet.current?.showModal();
                 setSheetOpen(true);
               }}
-              className={`${itemClass} w-full ${moreActive ? "text-grafite" : "text-lapis hover:text-grafite"}`}
+              className={`${itemClass} w-full ${
+                moreActive
+                  ? "text-grafite"
+                  : narrowMoreActive
+                    ? "text-grafite min-[480px]:text-lapis min-[480px]:hover:text-grafite"
+                    : "text-lapis hover:text-grafite"
+              }`}
             >
-              <Indicator active={moreActive} />
-              <Ellipsis className="size-5" strokeWidth={moreActive ? 2.4 : 1.8} aria-hidden />
+              <Indicator active={moreActive || narrowMoreActive} narrowOnly={!moreActive && narrowMoreActive} />
+              <Ellipsis className="size-5" strokeWidth={moreActive || narrowMoreActive ? 2.4 : 1.8} aria-hidden />
               Mais
             </button>
           </li>
@@ -190,10 +212,10 @@ export function BottomNav({ projectId }: { projectId: string }) {
             </button>
           </div>
           <ul className="px-2">
-            {MORE.map(({ segment, label, description, icon: Icon }) => {
+            {MORE.map(({ segment, label, description, icon: Icon, narrowOnly }) => {
               const current = isActive(segment);
               return (
-                <li key={label}>
+                <li key={label} className={narrowOnly ? "min-[480px]:hidden" : undefined}>
                   <Link
                     href={`${base}${segment}`}
                     aria-current={current ? "page" : undefined}
