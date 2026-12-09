@@ -5,7 +5,8 @@ import { Inbox, Zap } from "lucide-react";
 import { EmptyState } from "@/components/empty-state";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SectionHeader } from "@/components/page-header";
-import { TriageCard, type TriageContext } from "@/components/triage-card";
+import type { TriageContext } from "@/components/triage-card";
+import { TriageQueue } from "@/components/triage-queue";
 import { documentsByMessage } from "@/lib/db/documents";
 import { listPendingReview } from "@/lib/db/events";
 import { listMaterials, toCurrentMaterial } from "@/lib/db/materials";
@@ -108,16 +109,7 @@ async function TriageList({ params }: Pick<PageProps<"/obras/[projectId]">, "par
   return (
     <section aria-label="Eventos aguardando revisão" className="px-4">
       <div className="-mx-4">{notice}</div>
-      <p className="mb-3 px-1 text-sm text-lapis">
-        {events.length === 1 ? "1 evento aguardando revisão" : `${events.length} eventos aguardando revisão`}
-      </p>
-      <ul className="space-y-3 lg:grid lg:grid-cols-2 lg:items-start lg:gap-4 lg:space-y-0">
-        {events.map((event) => (
-          <li key={event.id}>
-            <TriageCard event={event} context={context} />
-          </li>
-        ))}
-      </ul>
+      <TriageQueue events={events} context={context} />
     </section>
   );
 }

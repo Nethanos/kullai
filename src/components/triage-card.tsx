@@ -191,6 +191,34 @@ function EditableFields({ event, context }: { event: EventRow; context: TriageCo
   }
 }
 
+/** The WhatsApp message as it arrived, drawn as a chat bubble; long transcripts open on demand. */
+function OriginalMessage({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const long = text.length > 240;
+  return (
+    <>
+      <blockquote
+        className={`rounded-lg rounded-tl-sm bg-concreto px-3.5 py-2.5 text-[15px] leading-snug whitespace-pre-line ${
+          long && !open ? "line-clamp-4" : ""
+        }`}
+      >
+        {text}
+      </blockquote>
+      {long ? (
+        <button
+          type="button"
+          onClick={() => setOpen(!open)}
+          aria-expanded={open}
+          className="mt-1 inline-flex min-h-8 items-center gap-1 text-xs font-medium text-lapis hover:text-grafite"
+        >
+          <ChevronDown className={`size-3.5 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
+          {open ? "Mostrar menos" : "Mostrar mensagem inteira"}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
 /** Project data some cards need: list items (expenses) and diffs already computed on the server (lists). */
 export interface TriageContext {
   materials: ReadonlyArray<MaterialOption>;
@@ -215,43 +243,43 @@ export function TriageCard({ event, context }: { event: EventRow; context: Triag
         <input type="hidden" name="id" value={event.id} />
         <input type="hidden" name="projectId" value={event.project_id} />
 
-        <div className="mb-3 flex items-center gap-2 text-sm">
+        <figure className="mb-4">
+          <figcaption className="mb-1.5 flex items-center gap-2 text-xs text-lapis">
+            <MediaIcon type={event.media_type} />
+            <span className="min-w-0 truncate">
+              <span className="font-semibold text-grafite">{event.sender}</span> no grupo
+            </span>
+            <time dateTime={event.created_at} className="ml-auto shrink-0 tabular-nums">
+              {formatDateTime(event.created_at)}
+            </time>
+          </figcaption>
+          <OriginalMessage text={event.original_text} />
+          {file || messageItems > 1 ? (
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-lapis">
+              {messageItems > 1 ? <span>Esta mensagem gerou {messageItems} itens para revisar.</span> : null}
+              {file ? (
+                <a
+                  href={file}
+                  target="_blank"
+                  rel="noopener"
+                  className="inline-flex min-h-8 items-center gap-1 font-medium text-grafite underline-offset-2 hover:underline"
+                >
+                  <Paperclip className="size-3.5" aria-hidden />
+                  Ver arquivo
+                </a>
+              ) : null}
+            </div>
+          ) : null}
+        </figure>
+
+        <div className="mb-3 flex items-center gap-2 border-t border-linha pt-3 text-xs text-lapis">
+          A IA entendeu como
           <TypeBadge type={event.event_type} />
-          <span className="min-w-0 flex-1 truncate font-medium">{event.sender}</span>
-          <MediaIcon type={event.media_type} />
-          <time dateTime={event.created_at} className="shrink-0 text-xs text-lapis tabular-nums">
-            {formatDateTime(event.created_at)}
-          </time>
         </div>
-        {messageItems > 1 ? (
-          <p className="-mt-1.5 mb-3 text-xs text-lapis">Esta mensagem gerou {messageItems} itens para revisar.</p>
-        ) : null}
 
         <fieldset disabled={busy} className="min-w-0">
           <EditableFields event={event} context={context} />
         </fieldset>
-
-        <details className="group mt-4 text-sm">
-          <summary className="flex cursor-pointer list-none items-center gap-1 text-lapis hover:text-grafite">
-            <ChevronDown className="size-4 transition-transform group-open:rotate-180" aria-hidden />
-            Mensagem original
-            {file ? (
-              <a
-                href={file}
-                target="_blank"
-                rel="noopener"
-                onClick={(clickEvent) => clickEvent.stopPropagation()}
-                className="ml-auto inline-flex items-center gap-1 font-medium text-grafite underline-offset-2 hover:underline"
-              >
-                <Paperclip className="size-4" aria-hidden />
-                Ver arquivo
-              </a>
-            ) : null}
-          </summary>
-          <p className="mt-2 border-l-2 border-linha pl-3 whitespace-pre-line text-grafite/90">
-            {event.original_text}
-          </p>
-        </details>
 
         {error ? (
           <p role="alert" className="mt-3 rounded bg-interdicao-claro px-3 py-2 text-sm text-interdicao">
@@ -259,7 +287,8 @@ export function TriageCard({ event, context }: { event: EventRow; context: Triag
           </p>
         ) : null}
 
-        <div className="mt-4 flex gap-3">
+        {/* Phone: the decision stays in reach above the tab bar while the fields scroll. */}
+        <div className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] -mx-4 mt-4 -mb-4 flex gap-3 rounded-b-lg border-t border-linha bg-papel px-4 py-3 lg:static lg:mx-0 lg:mb-0 lg:border-t-0 lg:p-0">
           <button
             type="submit"
             formAction={discard}
