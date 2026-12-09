@@ -32,6 +32,16 @@ const appSchema = z.object({
   KULLAI_WHATSAPP_NUMBER: z.string().trim().optional(),
 });
 
+const googleSchema = z.object({
+  /**
+   * Google OAuth client (the same one configured in Supabase → Auth → Google). When set, the
+   * app talks to Google itself and signs in with the ID token, so the consent screen shows the
+   * app domain instead of `<ref>.supabase.co`. Missing → Supabase-hosted OAuth flow.
+   */
+  GOOGLE_CLIENT_ID: nonEmpty,
+  GOOGLE_CLIENT_SECRET: nonEmpty,
+});
+
 const geminiSchema = z.object({
   GEMINI_API_KEY: nonEmpty,
   /** Empty or missing → default model. */
@@ -61,6 +71,7 @@ const evolutionSchema = z.object({
 export type SupabaseEnv = z.infer<typeof supabaseSchema>;
 export type SupabaseServiceEnv = z.infer<typeof supabaseServiceSchema>;
 export type AppEnv = z.infer<typeof appSchema>;
+export type GoogleEnv = z.infer<typeof googleSchema>;
 export type GeminiEnv = z.infer<typeof geminiSchema>;
 export type EvolutionEnv = z.infer<typeof evolutionSchema>;
 
@@ -88,6 +99,12 @@ export const getSupabaseServiceEnv = memo(() => parseEnv(supabaseServiceSchema, 
 
 /** Public app URLs and texts. */
 export const getAppEnv = memo(() => parseEnv(appSchema, "app"));
+
+/** Google OAuth client, or null when not configured (falls back to the Supabase-hosted flow). */
+export const getGoogleEnv = memo((): GoogleEnv | null => {
+  const result = googleSchema.safeParse(process.env);
+  return result.success ? result.data : null;
+});
 
 /** Gemini: multimodal extraction (webhook, harness and test script). */
 export const getGeminiEnv = memo(() => parseEnv(geminiSchema, "gemini"));

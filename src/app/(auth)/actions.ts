@@ -3,7 +3,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { getAppEnv } from "@/env";
+import { getAppEnv, getGoogleEnv } from "@/env";
+import { GOOGLE_CALLBACK_PATH, GOOGLE_OAUTH_COOKIE, googleAuthorizeUrl, newGoogleOAuthState } from "@/lib/auth/google";
 import { safeNextPath } from "@/lib/redirect";
 import { getUserDb } from "@/lib/supabase/server";
 
@@ -96,12 +97,27 @@ export async function signUpAction(_prev: AuthFormState, form: FormData): Promis
 }
 
 /**
- * Starts the Google OAuth flow (PKCE: the code verifier is stored in a cookie here).
- * Google returns to Supabase, which redirects to /auth/confirm with `?code=`.
- * Works for both sign-in and sign-up: the first Google login creates the account.
+ * Starts the Google login. Works for both sign-in and sign-up: the first Google login
+ * creates the account.
+ * - With GOOGLE_CLIENT_ID/SECRET: the app runs the OAuth flow itself and Google returns to
+ *   /auth/google on the app domain (the consent screen shows our domain).
+ * - Without them: Supabase-hosted flow (PKCE), returning to /auth/confirm with `?code=`.
  */
 export async function googleSignInAction(form: FormData): Promise<void> {
   const next = safeNextPath(field(form, "next"), "/");
+  const google = getGoogleEnv();
+  if (google) {
+    const oauth = newGoogleOAuthState(next);
+    (await cookies()).set(GOOGLE_OAUTH_COOKIE, JSON.stringify(oauth), {
+      path: GOOGLE_CALLBACK_PATH,
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 10 * 60,
+    });
+    redirect(googleAuthorizeUrl(google, getAppEnv().SITE_URL, oauth));
+  }
+
   const db = await getUserDb();
   const { data, error } = await db.auth.signInWithOAuth({
     provider: "google",
