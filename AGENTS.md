@@ -15,3 +15,14 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Design system (required for any UI work)
+
+Before creating or changing anything visual (pages, components, styles, copy on screen), read `docs/design-system/README.md` and `docs/design-system/components.md`, and follow them.
+
+- Colours come only from the theme tokens in `src/app/globals.css` (`concreto`, `papel`, `grafite`, `lapis`, `linha`, `interdicao`, `prumo`, `trena` and their `-claro` tints) as Tailwind classes. No raw hex, no default Tailwind palette (`gray-*`, `red-*`, `blue-*`…), no new colours.
+- Signal colours carry meaning: `interdicao` = blocked/overdue/over budget/error, `prumo` = approved/done/success, `trena` = due soon/attention. Never decorative.
+- Reuse the components listed in `docs/design-system/components.md` before writing new markup; new markup copies the recipes there.
+- Font is Archivo only; titles and money use the `wide` utility with `tabular-nums`; money always goes through `formatBRL`.
+- Borders, not shadows (shadows only for dropdowns and sheets). Touch targets ≥ 44px. Icons from `lucide-react` only. UI copy in pt-BR, sentence case.
+- Changing a token or a pattern means updating `src/app/globals.css`, `docs/design-system/` (README, components.md, tokens.json) in the same change.
