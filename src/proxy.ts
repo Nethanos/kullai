@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseEnv } from "@/env";
 
-const PUBLIC_PATHS = ["/login", "/cadastro", "/recuperar-senha", "/auth/"];
+const PUBLIC_PATHS = ["/login", "/cadastro", "/recuperar-senha", "/privacidade", "/termos", "/auth/"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const CURRENT_PROJECT_COOKIE = "current_project";
 

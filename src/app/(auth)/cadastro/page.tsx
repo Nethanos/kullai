@@ -15,12 +15,25 @@ export default function SignUpPage({ searchParams }: PageProps<"/cadastro">) {
       title="Criar conta"
       description="Cadastre suas obras e acompanhe pendências, prazos e custos de cada uma."
       footer={
-        <p>
-          Já tem conta?{" "}
-          <Link href="/login" className="font-semibold text-grafite underline underline-offset-4">
-            Entrar
-          </Link>
-        </p>
+        <>
+          <p>
+            Ao criar a conta, você concorda com os{" "}
+            <Link href="/termos" className="font-semibold text-grafite underline underline-offset-4">
+              Termos de uso
+            </Link>{" "}
+            e com a{" "}
+            <Link href="/privacidade" className="font-semibold text-grafite underline underline-offset-4">
+              Política de privacidade
+            </Link>
+            .
+          </p>
+          <p>
+            Já tem conta?{" "}
+            <Link href="/login" className="font-semibold text-grafite underline underline-offset-4">
+              Entrar
+            </Link>
+          </p>
+        </>
       }
     >
       <Suspense>

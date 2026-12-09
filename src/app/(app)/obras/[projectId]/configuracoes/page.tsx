@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { CircleCheck } from "lucide-react";
@@ -85,6 +86,13 @@ async function Settings({ params }: Pick<PageProps<"/obras/[projectId]/configura
               <li>Envie no grupo a mensagem com o código abaixo.</li>
               <li>Em alguns segundos o grupo fica vinculado. Ninguém recebe resposta no grupo.</li>
             </ol>
+            <p className="mt-3 text-sm text-lapis">
+              Avise os participantes de que o grupo passa a ser lido pelo kullAi. Veja os{" "}
+              <Link href="/termos#grupos" className="font-semibold text-grafite underline underline-offset-4">
+                termos de uso
+              </Link>
+              .
+            </p>
             <div className="mt-4 flex items-center gap-3">
               <p className="wide flex-1 rounded-md bg-concreto px-3 py-2 text-center text-xl font-bold tracking-wider tabular-nums">
                 {project.link_code}

@@ -17,6 +17,7 @@ How the design tokens are applied in code. Reuse the existing component before w
 | Review queue (one item at a time; queue + card from `lg`) | `<TriageQueue events context />` | `src/components/triage-queue.tsx` |
 | Project navigation | `<BottomNav />` (< lg), `<SidebarLinks />` (≥ lg) | `src/components/bottom-nav.tsx` |
 | Auth screens | `<AuthShell>` + `<AuthForm>` | `src/components/auth/` |
+| Legal documents (privacy, terms) | `<LegalPage sections summary />`, `<LegalList>`, `<LegalLink>` | `src/components/legal/legal-page.tsx` |
 
 ## Recipes
 
