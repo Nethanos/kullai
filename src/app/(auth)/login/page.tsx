@@ -17,22 +17,15 @@ const ERRORS: Record<string, string> = {
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
     <AuthShell
-      title="kullAi"
+      title="Entrar"
       description="Acompanhe suas obras a partir dos grupos de WhatsApp."
       footer={
-        <>
-          <p>
-            Ainda não tem conta?{" "}
-            <Link href="/cadastro" className="font-semibold text-grafite underline underline-offset-4">
-              Criar conta
-            </Link>
-          </p>
-          <p>
-            <Link href="/recuperar-senha" className="underline underline-offset-4 hover:text-grafite">
-              Esqueci minha senha
-            </Link>
-          </p>
-        </>
+        <p>
+          Ainda não tem conta?{" "}
+          <Link href="/cadastro" className="font-semibold text-grafite underline underline-offset-4">
+            Criar conta
+          </Link>
+        </p>
       }
     >
       <Suspense>
@@ -61,7 +54,13 @@ async function LoginContent({ searchParams }: Pick<PageProps<"/login">, "searchP
         submitLabel="Entrar"
         fields={[
           { name: "email", label: "Email", type: "email", autoComplete: "email" },
-          { name: "password", label: "Senha", type: "password", autoComplete: "current-password" },
+          {
+            name: "password",
+            label: "Senha",
+            type: "password",
+            autoComplete: "current-password",
+            aside: { href: "/recuperar-senha", label: "Esqueci a senha" },
+          },
         ]}
       />
     </>

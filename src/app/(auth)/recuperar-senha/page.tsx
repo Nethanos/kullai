@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { AuthForm } from "@/components/auth/auth-form";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { forgotPasswordAction } from "../actions";
@@ -10,14 +9,8 @@ export default function ForgotPasswordPage() {
   return (
     <AuthShell
       title="Recuperar senha"
-      description="Enviamos um link para você criar uma nova senha."
-      footer={
-        <p>
-          <Link href="/login" className="underline underline-offset-4 hover:text-grafite">
-            Voltar para o login
-          </Link>
-        </p>
-      }
+      description="Informe o email da conta. Enviamos um link para você criar uma nova senha."
+      back={{ href: "/login", label: "Entrar" }}
     >
       <AuthForm
         action={forgotPasswordAction}
