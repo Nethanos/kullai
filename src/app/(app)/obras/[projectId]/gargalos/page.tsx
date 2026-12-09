@@ -6,26 +6,11 @@ import { BottleneckItem } from "@/components/bottleneck-item";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { SectionHeader } from "@/components/page-header";
 import { localDate } from "@/lib/dates";
-import { listApprovedTasks, type TaskRow } from "@/lib/db/events";
+import { listApprovedTasks } from "@/lib/db/events";
+import { compareBottlenecks } from "@/lib/projects/overview";
 import { getProjectContext } from "@/lib/projects/context";
 
 export const metadata: Metadata = { title: "Gargalos" };
-
-/** Blockers first, then nearest due date (no due date last), then oldest. */
-function compareBottlenecks(a: TaskRow, b: TaskRow): number {
-  const blocksA = a.extracted_data.blocks_stage ? 0 : 1;
-  const blocksB = b.extracted_data.blocks_stage ? 0 : 1;
-  if (blocksA !== blocksB) return blocksA - blocksB;
-
-  const dueA = a.extracted_data.due_date;
-  const dueB = b.extracted_data.due_date;
-  if (dueA !== dueB) {
-    if (dueA === null) return 1;
-    if (dueB === null) return -1;
-    return dueA < dueB ? -1 : 1;
-  }
-  return a.created_at.localeCompare(b.created_at);
-}
 
 export default function BottlenecksPage({ params }: PageProps<"/obras/[projectId]/gargalos">) {
   return (
