@@ -19,6 +19,8 @@ next-env.d.ts
 /coverage
 /playwright-report/
 /test-results/
+# Comparação de modelos: saídas com mensagens reais
+/.eval/
 
 # Segredos: nunca versionar. Só o exemplo (sem valores) entra no git.
 .env

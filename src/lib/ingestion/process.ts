@@ -7,11 +7,11 @@ import { DocxError, docxToText } from "@/lib/documents/docx";
 import { shouldStore } from "@/lib/documents/storage";
 import { listPendingItems } from "@/lib/db/materials";
 import { getAutoApproveTypes } from "@/lib/db/projects";
-import { extractEvent, type MediaInput } from "@/lib/extraction/extract";
+import { UnsupportedMediaError, extractEvent, type MediaInput } from "@/lib/extraction/extract";
 import { withUsageSink } from "@/lib/extraction/usage";
-import { getGemini } from "@/lib/extraction/gemini";
+import { getAiModels } from "@/lib/extraction/models";
 import { MAX_PENDING_ITEMS, candidatesForExpense, suggestExpenseItems, type PendingItem } from "@/lib/extraction/expense-items";
-import { toExtractedEvents, type ExtractedEvent, type ActionableEventType, type MediaType } from "@/lib/extraction/schema";
+import { toExtractedEvents, type ExtractedEvent, type ActionableEventType, type Extraction, type MediaType } from "@/lib/extraction/schema";
 import { baseMime, isDocxMime, isSpreadsheetMime } from "@/lib/materials/file-types";
 import { downloadGoogleSheets, extractGoogleSheetsId } from "@/lib/materials/google-sheets";
 import { importSpreadsheet } from "@/lib/materials/import";
@@ -61,7 +61,7 @@ async function spreadsheetFromMessage(message: IncomingMessage, media: MediaInpu
 
 /**
  * Core pipeline shared by `/api/webhook/whatsapp` and `/api/harness/simulate`:
- * idempotency → media → (spreadsheet → list extractor | Gemini classifier + Zod) → filter → persistence
+ * idempotency → media → (spreadsheet → list extractor | AI classifier + Zod) → filter → persistence
  * → auto-approval (types chosen in the project's settings).
  * Uses the service role (there is no logged-in user during ingestion).
  * Never replies on WhatsApp (silence rule).
@@ -70,7 +70,7 @@ export async function processIncomingMessage(
   message: IncomingMessage,
   now: Date = new Date(),
 ): Promise<IngestionResult> {
-  // Avoids media/Gemini cost on webhook retries. Real uniqueness is guaranteed by the database.
+  // Avoids media/AI cost on webhook retries. Real uniqueness is guaranteed by the database.
   const db = getServiceDb();
   if (await existsByMessageId(db, message.messageId)) {
     return { status: "duplicate" };
@@ -118,7 +118,7 @@ async function processNewMessage(db: Db, message: IncomingMessage, now: Date): P
     return finish(db, message.projectId, inserted);
   }
 
-  // Word: Gemini doesn't read .docx; the extracted text goes to the classifier along with the caption.
+  // Word: the models don't read .docx; the extracted text goes to the classifier along with the caption.
   let text = message.text;
   let mediaForAI = media;
   if (media && isDocxMime(media.mimeType)) {
@@ -137,8 +137,17 @@ async function processNewMessage(db: Db, message: IncomingMessage, now: Date): P
     mediaForAI = null;
   }
 
-  const { ai, model } = getGemini();
-  const extraction = await extractEvent({ ai, model, text, media: mediaForAI, now });
+  let extraction: Extraction;
+  try {
+    extraction = await extractEvent({ ai: getAiModels(), text, media: mediaForAI, now });
+  } catch (error) {
+    // The configured model can't read this media: a retry would fail the same way.
+    if (error instanceof UnsupportedMediaError) {
+      console.warn(`[ingestion] media ignored: ${error.message}`);
+      return { status: "filtered" };
+    }
+    throw error;
+  }
 
   const extracted = toExtractedEvents(extraction);
   if (extracted.length === 0) {
@@ -213,14 +222,14 @@ async function withSuggestedItems(db: Db, projectId: string, events: ExtractedEv
   }
   if (pending.length === 0) return events;
 
-  const { ai, model } = getGemini();
+  const ai = getAiModels();
   return Promise.all(
     events.map(async (event) => {
       if (event.event_type !== "expense" || !mayHaveItems(event)) return event;
       const candidates = candidatesForExpense(event.data.description, pending);
       if (candidates.length === 0) return event;
       try {
-        const items = await suggestExpenseItems({ ai, model, expense: event.data, candidates });
+        const items = await suggestExpenseItems({ ai, expense: event.data, candidates });
         return { ...event, data: { ...event.data, suggested_material_ids: items } };
       } catch (error) {
         console.warn("[ingestion] item suggestion failed; expense continues without suggestion", error);

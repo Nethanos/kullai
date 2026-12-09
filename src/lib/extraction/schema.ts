@@ -1,4 +1,4 @@
-import { Type, type Schema } from "@google/genai";
+import type { ArraySchema, ObjectSchema, OutputSchema } from "@/lib/ai/output-schema";
 import { z } from "zod";
 import { EVENT_TYPES, EXPENSE_CATEGORIES, MAX_EVENTS_PER_MESSAGE } from "./constants";
 
@@ -8,7 +8,8 @@ export * from "./constants";
  * Contract for the AI's structured output.
  *
  * Two representations of the same contract:
- *  - `geminiResponseSchema`: sent to Gemini as `responseSchema` (constrains generation);
+ *  - `extractionOutputSchema` (provider-neutral, `src/lib/ai/output-schema.ts`): sent to the model
+ *    to constrain generation, converted to each provider's dialect;
  *  - `ExtractionSchema` (Zod): validates the received response before any persistence.
  * `scripts/test-extraction.ts` checks that both declare the same fields and enums.
  */
@@ -188,146 +189,121 @@ export function toExtractedEvents(extraction: Extraction): ExtractedEvent[] {
     .filter((event) => event !== null);
 }
 
-const nullableString = (description: string): Schema => ({
-  type: Type.STRING,
-  nullable: true,
-  description,
-});
+const nullableString = (description: string): OutputSchema => ({ type: "string", nullable: true, description });
 
-const dateString = (description: string): Schema => ({
-  type: Type.STRING,
+const dateString = (description: string): OutputSchema => ({
+  type: "string",
   nullable: true,
   description: `${description} Formato YYYY-MM-DD.`,
 });
 
-const nullableNumber = (description: string): Schema => ({ type: Type.NUMBER, nullable: true, description });
+const nullableNumber = (description: string): OutputSchema => ({ type: "number", nullable: true, description });
 
-const LIST_ITEM_FIELDS = ["section", "description", "unit", "quantity", "unit_price", "total_amount", "supplier"];
-
-export const geminiListItemSchema = {
-  type: Type.OBJECT,
+export const listItemOutputSchema = {
+  type: "object",
   properties: {
     section: nullableString("Seção/etapa a que o item pertence na planilha (ex.: 'Elétrica', 'Hidráulica'); null se não houver."),
-    description: { type: Type.STRING, description: "Descrição do material como está na lista (com medidas/modelo)." },
+    description: { type: "string", description: "Descrição do material como está na lista (com medidas/modelo)." },
     unit: nullableString("Unidade (un, m, m², m³, kg, sc, cx, l, pç...); null se ausente."),
     quantity: nullableNumber("Quantidade como número (1.5 para 1,5); null se ausente."),
     unit_price: nullableNumber("Preço unitário em reais como número; null se ausente."),
     total_amount: nullableNumber("Total da linha em reais como número; null se ausente."),
     supplier: nullableString("Loja/fornecedor indicado para o item; null se ausente."),
   },
-  required: LIST_ITEM_FIELDS,
-  propertyOrdering: LIST_ITEM_FIELDS,
-} satisfies Schema;
+} satisfies ObjectSchema;
 
-function materialsListSchema(description: string, nullable: boolean): Schema {
+function materialsListSchema(description: string, nullable: boolean): ObjectSchema {
   return {
-    type: Type.OBJECT,
+    type: "object",
     nullable,
     description,
     properties: {
-      title: { type: Type.STRING, description: "Nome curto da lista (ex.: 'Materiais elétrica', 'Orçamento Leroy')." },
+      title: { type: "string", description: "Nome curto da lista (ex.: 'Materiais elétrica', 'Orçamento Leroy')." },
       items: {
-        type: Type.ARRAY,
-        items: geminiListItemSchema,
+        type: "array",
+        items: listItemOutputSchema,
         description:
           "Um objeto por material. Ignore linhas de título, cabeçalho, subtotal, total geral e linhas vazias. Vazio se o conteúdo não for uma lista de materiais.",
       },
     },
-    required: ["title", "items"],
-    propertyOrdering: ["title", "items"],
   };
 }
 
-/** One event of the message in Gemini's `responseSchema`. */
-export const geminiEventSchema = {
-  type: Type.OBJECT,
+/** One event of the message. */
+export const eventOutputSchema = {
+  type: "object",
   properties: {
-    event_type: {
-      type: Type.STRING,
-      enum: [...EVENT_TYPES],
-      description: "Tipo deste evento.",
-    },
+    event_type: { type: "string", enum: EVENT_TYPES, description: "Tipo deste evento." },
     task: {
-      type: Type.OBJECT,
+      type: "object",
       nullable: true,
       description: "Preenchido somente quando event_type = task; caso contrário null.",
       properties: {
-        title: { type: Type.STRING, description: "Ação pendente, curta e imperativa." },
+        title: { type: "string", description: "Ação pendente, curta e imperativa." },
         assignee: {
-          type: Type.STRING,
+          type: "string",
           description: "Quem deve executar a ação. Use 'Não definido' se não for mencionado.",
         },
         due_date: dateString("Prazo resolvido para data absoluta; null se não houver prazo."),
         blocks_stage: {
-          type: Type.BOOLEAN,
+          type: "boolean",
           description: "true se a pendência bloqueia o início ou a continuidade de outra etapa da obra.",
         },
         affected_stage: nullableString("Etapa bloqueada (ex.: 'Elétrica', 'Pintura'); null se não trava."),
       },
-      required: ["title", "assignee", "due_date", "blocks_stage", "affected_stage"],
-      propertyOrdering: ["title", "assignee", "due_date", "blocks_stage", "affected_stage"],
     },
     expense: {
-      type: Type.OBJECT,
+      type: "object",
       nullable: true,
       description: "Preenchido somente quando event_type = expense; caso contrário null.",
       properties: {
-        description: { type: Type.STRING, description: "O que foi pago ou comprado." },
+        description: { type: "string", description: "O que foi pago ou comprado." },
         total_amount: {
-          type: Type.NUMBER,
+          type: "number",
           description: "Valor total em reais como número (ex.: 1250.5). Sem símbolo de moeda.",
         },
         category: {
-          type: Type.STRING,
-          enum: [...EXPENSE_CATEGORIES],
+          type: "string",
+          enum: EXPENSE_CATEGORIES,
           description: "material, labor (mão de obra), fees_shipping (taxas, frete, entrega) ou other (outros).",
         },
         payee: nullableString("Loja, fornecedor ou profissional que recebeu; null se ausente."),
         paid_on: dateString("Data do pagamento resolvida para data absoluta; null se não informada."),
       },
-      required: ["description", "total_amount", "category", "payee", "paid_on"],
-      propertyOrdering: ["description", "total_amount", "category", "payee", "paid_on"],
     },
     daily_log: {
-      type: Type.OBJECT,
+      type: "object",
       nullable: true,
       description: "Preenchido somente quando event_type = daily_log; caso contrário null.",
       properties: {
-        area: { type: Type.STRING, description: "Cômodo/área da obra (ex.: 'Cozinha', 'Banheiro social')." },
-        progress: { type: Type.STRING, description: "O que foi executado." },
+        area: { type: "string", description: "Cômodo/área da obra (ex.: 'Cozinha', 'Banheiro social')." },
+        progress: { type: "string", description: "O que foi executado." },
         crew: nullableString("Profissionais/equipe presentes; null se não informado."),
       },
-      required: ["area", "progress", "crew"],
-      propertyOrdering: ["area", "progress", "crew"],
     },
-    materials_list: materialsListSchema(
-      "Preenchido somente quando event_type = materials_list; caso contrário null.",
-      true,
-    ),
+    materials_list: materialsListSchema("Preenchido somente quando event_type = materials_list; caso contrário null.", true),
   },
-  required: ["event_type", "task", "expense", "daily_log", "materials_list"],
-  propertyOrdering: ["event_type", "task", "expense", "daily_log", "materials_list"],
-} satisfies Schema;
+} satisfies ObjectSchema;
 
-export const geminiResponseSchema = {
-  type: Type.OBJECT,
+const eventsOutputSchema = {
+  type: "array",
+  items: eventOutputSchema,
+  maxItems: MAX_EVENTS_PER_MESSAGE,
+  description: "Um evento por assunto acionável distinto da mensagem, na ordem em que aparecem. Vazio se nada for acionável.",
+} satisfies ArraySchema;
+
+/** Classifier output (contract of `ExtractionSchema`). */
+export const extractionOutputSchema = {
+  type: "object",
   properties: {
     transcript_or_summary: {
-      type: Type.STRING,
+      type: "string",
       description:
         "Para áudio: transcrição fiel. Para imagem/PDF/documento: descrição objetiva do conteúdo relevante. Para texto: o próprio texto.",
     },
-    events: {
-      type: Type.ARRAY,
-      items: geminiEventSchema,
-      maxItems: String(MAX_EVENTS_PER_MESSAGE),
-      description:
-        "Um evento por assunto acionável distinto da mensagem, na ordem em que aparecem. Vazio se nada for acionável.",
-    },
+    events: eventsOutputSchema,
   },
-  required: ["transcript_or_summary", "events"],
-  propertyOrdering: ["transcript_or_summary", "events"],
-} satisfies Schema;
+} satisfies ObjectSchema;
 
-/** Output schema of the dedicated spreadsheet extractor (list only). */
-export const geminiListResponseSchema = materialsListSchema("Lista de materiais extraída da planilha.", false);
+/** Output of the dedicated spreadsheet/document list extractor (list only). */
+export const listOutputSchema = materialsListSchema("Lista de materiais extraída da planilha.", false);

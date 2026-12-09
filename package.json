@@ -16,15 +16,18 @@
     "test:rls": "psql \"${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}\" -v ON_ERROR_STOP=1 -q -f scripts/test-rls.sql",
     "ai:costs": "psql \"${DATABASE_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}\" -X -q -f scripts/ai-costs.sql",
     "check": "npm run lint && npm run typecheck && npm test && npm run test:billing",
+    "ai:compare": "tsx scripts/compare-models.ts",
     "db:types": "supabase gen types typescript > src/lib/db/database.types.ts",
     "seed:local": "tsx scripts/seed-local.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@google/genai": "^3.7.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^1.88.0",
     "next": "16.5.0",
+    "openai": "^7.71.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",

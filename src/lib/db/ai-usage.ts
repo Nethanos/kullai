@@ -12,7 +12,11 @@ export interface UsageScope {
   mediaType: MediaType;
 }
 
-/** Sink that stores each model call in `ai_usage` (service role: the table is server-only). */
+/**
+ * Sink that stores each model call in `ai_usage` (service role: the table is server-only).
+ * Not stored yet: provider, cache writes and audio seconds. Only Claude writes to the cache and
+ * only transcribers bill per minute; add columns (and prices) before using them in production.
+ */
 export function aiUsageSink(serviceDb: Db, scope: UsageScope): UsageSink {
   return async (record) => {
     const { error } = await serviceDb.from("ai_usage").insert({

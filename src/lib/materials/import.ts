@@ -1,6 +1,6 @@
 import "server-only";
 import { extractListFromSpreadsheet } from "@/lib/extraction/materials-list";
-import { getGemini } from "@/lib/extraction/gemini";
+import { getAiModels } from "@/lib/extraction/models";
 import type { MaterialsList } from "@/lib/extraction/schema";
 import { spreadsheetToText } from "./spreadsheet";
 
@@ -11,7 +11,7 @@ export interface ImportedList {
 }
 
 /**
- * Spreadsheet (bytes) → text per sheet → Gemini → normalized list.
+ * Spreadsheet (bytes) → text per sheet → AI → normalized list.
  * `null` when the content is not a materials list. Throws `SpreadsheetError` for an unreadable/too
  * large file and `ExtractionError` for an AI failure.
  */
@@ -27,8 +27,7 @@ export async function importSpreadsheet({
   now: Date;
 }): Promise<ImportedList | null> {
   const text = spreadsheetToText(bytes, { csv });
-  const { ai, model } = getGemini();
-  const list = await extractListFromSpreadsheet({ ai, model, chunks: text.chunks, fileName, now });
+  const list = await extractListFromSpreadsheet({ ai: getAiModels(), chunks: text.chunks, fileName, now });
   if (list === null) return null;
   const sheets = text.sheets === 1 ? "1 aba" : `${text.sheets} abas`;
   const items = list.items.length === 1 ? "1 item" : `${list.items.length} itens`;

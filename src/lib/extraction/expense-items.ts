@@ -1,7 +1,7 @@
-import { Type, type GoogleGenAI, type Schema } from "@google/genai";
+import type { ObjectSchema } from "@/lib/ai/output-schema";
 import { z } from "zod";
 import { normalizeText } from "@/lib/materials/match-key";
-import { generateJson } from "./extract";
+import { generateJson, type AiModels } from "./extract";
 
 /**
  * Suggests materials list items for an expense, outside classification.
@@ -83,34 +83,32 @@ const INSTRUCTION = [
 
 const ResponseSchema = z.object({ items: z.array(z.number().int().positive()) });
 
-const geminiResponse: Schema = {
-  type: Type.OBJECT,
+const outputSchema = {
+  type: "object",
   properties: {
-    items: { type: Type.ARRAY, items: { type: Type.INTEGER }, description: "Números dos itens que a compra cobre." },
+    items: { type: "array", items: { type: "integer" }, description: "Números dos itens que a compra cobre." },
   },
-  required: ["items"],
-};
+} satisfies ObjectSchema;
 
 export interface SuggestItemsInput {
-  ai: GoogleGenAI;
-  model: string;
+  ai: AiModels;
   expense: { description: string; total_amount: number; payee: string | null };
   candidates: readonly PendingItem[];
 }
 
 /** Ids of the candidates the purchase covers. Without candidates, doesn't call the AI. */
-export async function suggestExpenseItems({ ai, model, expense, candidates }: SuggestItemsInput): Promise<string[]> {
+export async function suggestExpenseItems({ ai, expense, candidates }: SuggestItemsInput): Promise<string[]> {
   if (candidates.length === 0) return [];
   const payee = expense.payee ? `, em ${expense.payee}` : "";
   const amount = expense.total_amount.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const text = [`Compra: ${expense.description} (${amount}${payee})`, "", "Itens previstos:", ...candidates.map(formatItem)].join("\n");
 
   const response = await generateJson({
-    ai,
-    model,
-    parts: [{ text }],
-    systemInstruction: INSTRUCTION,
-    responseSchema: geminiResponse,
+    model: ai.model,
+    content: [{ kind: "text", text }],
+    system: INSTRUCTION,
+    schemaName: "expense_items",
+    schema: outputSchema,
     zodSchema: ResponseSchema,
     maxOutputTokens: 2048,
     label: "expense items",

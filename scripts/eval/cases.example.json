@@ -1,0 +1,42 @@
+{
+  "now": "2026-12-07T13:00:00.000-03:00",
+  "cases": [
+    { "id": "noise", "text": "Bom dia pessoal 👍👍", "expect": { "events": [] } },
+    { "id": "ok", "text": "ok, combinado", "expect": { "events": [] } },
+    {
+      "id": "bottleneck-friday",
+      "text": "Pessoal, o gesseiro precisa fechar o forro da sala até sexta, senão o eletricista não consegue passar a fiação.",
+      "expect": { "events": [{ "event_type": "task", "task": { "due_date": "2026-12-11", "blocks_stage": true } }] }
+    },
+    {
+      "id": "task-tomorrow",
+      "text": "O vidraceiro vem amanhã medir o box, alguém precisa estar lá pra abrir.",
+      "expect": { "events": [{ "event_type": "task", "task": { "due_date": "2026-12-08" } }] }
+    },
+    {
+      "id": "expense-material",
+      "text": "Paguei R$ 1.250,00 de cimento e areia na Casa do Construtor agora há pouco no pix.",
+      "expect": { "events": [{ "event_type": "expense", "expense": { "total_amount": 1250, "category": "material", "paid_on": "2026-12-07" } }] }
+    },
+    {
+      "id": "expense-labor",
+      "text": "Acabei de pagar 340 reais pro eletricista pela instalação dos pontos da cozinha.",
+      "expect": { "events": [{ "event_type": "expense", "expense": { "total_amount": 340, "category": "labor" } }] }
+    },
+    {
+      "id": "expense-shipping",
+      "text": "O frete da Leroy deu R$ 89,90, já paguei.",
+      "expect": { "events": [{ "event_type": "expense", "expense": { "total_amount": 89.9, "category": "fees_shipping" } }] }
+    },
+    {
+      "id": "two-subjects",
+      "text": "Comprei o cooktop por 800, mas tô esperando o retorno da arquiteta.",
+      "expect": { "events": [{ "event_type": "expense", "expense": { "total_amount": 800 } }, { "event_type": "task" }] }
+    },
+    {
+      "id": "daily-log",
+      "text": "Hoje o azulejista terminou o revestimento do banheiro social.",
+      "expect": { "events": [{ "event_type": "daily_log", "daily_log": { "area": "~banheiro" } }] }
+    }
+  ]
+}

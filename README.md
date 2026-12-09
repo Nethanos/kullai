@@ -1,6 +1,6 @@
 # kullAi
 
-Auditoria passiva de reforma residencial ([kullai.com.br](https://kullai.com.br)). Lê os grupos de WhatsApp das obras (Evolution API), classifica cada mensagem com Gemini (texto, áudio, foto, PDF, Word e planilha) e coloca pendências, gastos, diário e listas de materiais numa fila de revisão, com aprovação automática opcional por tipo. A PWA mobile-first serve para aprovar, acompanhar gargalos, comparar materiais previstos e comprados, consolidar custos e guardar notas e documentos de cada obra.
+Auditoria passiva de reforma residencial ([kullai.com.br](https://kullai.com.br)). Lê os grupos de WhatsApp das obras (Evolution API), classifica cada mensagem com IA (texto, áudio, foto, PDF, Word e planilha; Gemini por padrão, modelo configurável) e coloca pendências, gastos, diário e listas de materiais numa fila de revisão, com aprovação automática opcional por tipo. A PWA mobile-first serve para aprovar, acompanhar gargalos, comparar materiais previstos e comprados, consolidar custos e guardar notas e documentos de cada obra.
 
 Especificação do MVP: [`SPEC.md`](./SPEC.md).
 
@@ -50,7 +50,9 @@ Depois de alterar migrações: `npx supabase db reset` e `npm run db:types`.
 | `npm run test:live` | Mesmos testes + casos com o Gemini real (~7 chamadas pagas; exige `GEMINI_API_KEY`). Rode só ao mexer em prompt, schema ou modelo |
 | `npm run test:billing` | Regras de cobrança da migração 008 (teste grátis, limite de obras no ciclo, só leitura, RLS da conta) num Postgres em memória (PGlite). Não precisa de Docker |
 | `npm run stripe:setup` | Cria ou atualiza no Stripe os produtos, preços e o portal do cliente; com `-- --webhook <url>` cria o endpoint do webhook. Lê `STRIPE_SECRET_KEY` do `.env.local` |
+| `npm test` | Testes unitários: contrato da IA, adaptadores dos provedores, planilhas, Word, diff da lista, webhook, documentos. Não chama a IA |
 | `npm run test:rls` | Isolamento entre clientes no banco local (RLS, privilégios, convites, código de vínculo, bucket de documentos). Roda em transação com `ROLLBACK` |
+| `npm run ai:compare` | Compara modelos (Gemini, OpenAI, Claude, DeepInfra, Groq, Mistral) num conjunto de mensagens com resposta conhecida: acerto, custo por mensagem e tempo. Pago; ver `scripts/eval/README.md` |
 | `npm run ai:costs` | Relatório de custo e qualidade da IA: custo por obra, por operação e mídia (média, p50, p95), tokens por modelo e quanto a Triagem corrige. Variáveis `-- -v days=30 -v usd_brl=5.69`; `DATABASE_URL` aponta para outro banco (só leitura) |
 | `npm run check` | Lint + tipos + testes unitários + regras de cobrança (o mesmo que o CI roda antes do build) |
 | `npm run seed:local` | Conta e obras de demonstração (recusa rodar fora do localhost) |
@@ -60,7 +62,7 @@ Depois de alterar migrações: `npx supabase db reset` e `npm run db:types`.
 
 `.github/workflows/ci.yml` roda em todo push para `main` e em todo pull request, sem segredos:
 
-- **app**: `npm ci`, lint, tipos, testes unitários (sem chamar o Gemini) e `npm run build`.
+- **app**: `npm ci`, lint, tipos, testes unitários (sem chamar a IA) e `npm run build`.
 - **banco**: Postgres do Supabase com todas as migrações aplicadas do zero, `test:rls` e conferência de que `database.types.ts` está em dia com as migrações (se falhar: `npm run db:types` e versione o arquivo).
 
 Dependabot (`.github/dependabot.yml`) abre PRs semanais de dependências npm (minor/patch agrupados) e mensais das actions. O SheetJS vem do CDN e é atualizado à mão.
@@ -79,7 +81,7 @@ Evolution API ──POST /api/webhook/whatsapp?token=…──▶ parseMessagesU
 Harness local ──POST /api/harness/simulate (dev)──────▶ processIncomingMessage  ◀── core compartilhado
                                                         │  1. idempotência (whatsapp_message_id)
                                                         │  2. mídia → base64 (inlineData, mimetype original)
-                                                        │  3. Gemini 3.5 Flash (raciocínio baixo) + responseSchema + validação Zod
+                                                        │  3. modelo de AI_MODEL (padrão Gemini) + schema de saída + validação Zod
                                                         │  4. um evento por assunto; nenhum → descartado sem persistir
                                                         │  5. INSERT único … ON CONFLICT (mensagem, parte) DO NOTHING
                                                         ▼  6. aprovação automática dos tipos marcados na obra
@@ -89,8 +91,9 @@ Harness local ──POST /api/harness/simulate (dev)──────▶ proces
 - O sistema nunca envia mensagens no WhatsApp: o único endpoint da Evolution usado é `getBase64FromMediaMessage`.
 - Respostas do webhook: `200` para eventos ignorados, filtrados, vinculados, duplicados ou inseridos; `401` sem token válido; `500` em falha de processamento (a Evolution re-tenta e a idempotência evita duplicidade).
 - Documentos: PDF vai ao classificador; Word (.docx) é convertido em texto no servidor e vai ao classificador; planilhas (.xlsx, .xls, .ods, .csv) são convertidas em texto no servidor (SheetJS) e vão ao extrator de lista de materiais. Link público do Google Sheets numa mensagem também é lido. Mídias acima de 18 MB e planilhas acima de 10 MB / 2.000 linhas são recusadas.
-- Gastos: a sugestão de itens da lista é uma etapa à parte, só para gastos de material (ou "outros"). Um filtro local escolhe até 30 itens não comprados com palavras em comum com a descrição; só havendo candidatos há uma chamada curta ao Gemini (~150 tokens). A classificação não leva a lista.
-- Custo: cada chamada registra no log do servidor os tokens de entrada, saída e raciocínio (`[gemini] …`). A data e a hora ficam no fim da instrução, para o início fixo poder vir do cache do Gemini.
+- Gastos: a sugestão de itens da lista é uma etapa à parte, só para gastos de material (ou "outros"). Um filtro local escolhe até 30 itens não comprados com palavras em comum com a descrição; só havendo candidatos há uma chamada curta à IA (~150 tokens). A classificação não leva a lista.
+- Modelos (`src/lib/ai`): a extração fala com uma interface neutra (`ModelClient`); cada provedor é um adaptador que só traduz a chamada (Gemini; OpenAI e compatíveis: DeepInfra, Groq, Mistral; Claude). O contrato de saída é escrito uma vez (`src/lib/extraction/schema.ts`) e convertido para o `responseSchema` do Gemini ou para JSON Schema estrito. `AI_MODEL=provedor:modelo[@esforço]` escolhe o modelo (padrão `gemini:<GEMINI_MODEL>`); para modelos que não ouvem áudio, `AI_TRANSCRIBER` (ex.: `groq:whisper-large-v3-turbo`) transcreve antes.
+- Custo: cada chamada registra no log do servidor os tokens de entrada, saída e raciocínio (`[ai] …`) e grava em `ai_usage`. A data e a hora ficam no fim da instrução, para o início fixo poder vir do cache do provedor.
 - Documentos: PDF, Word e planilhas recebidos são guardados sempre; fotos só quando geram evento (nota, comprovante); áudio e texto nunca. Ficam no bucket privado `documents` (`<project>/<message>.<ext>`, sobrescrito na retentativa) com registro em `documents`, ligado aos eventos pela mensagem. Arquivos importados no app também. Leitura por link temporário de 60 s, só para membros da obra.
 - Aprovação automática (`projects.auto_approve_types`, por tipo, só o dono altera): logo depois do INSERT, os eventos desses tipos são aprovados como no botão Aprovar, com os dados da IA. Gasto liga os itens sugeridos; lista aplica todas as mudanças (comprados e ligados a gasto nunca saem). Se a aprovação falhar, o evento fica na Triagem. Vale também para listas importadas no app.
 
@@ -146,7 +149,7 @@ curl -F "obraId=$OBRA" -F 'text=Falta o rejunte do banheiro' -F 'messageId=teste
 
 ## Segurança
 
-- `SUPABASE_SERVICE_ROLE_KEY` e `GEMINI_API_KEY` só são lidas em módulos de servidor (`server-only`); nenhuma variável é `NEXT_PUBLIC_`.
+- `SUPABASE_SERVICE_ROLE_KEY` e as chaves de IA (`GEMINI_API_KEY` e as dos outros provedores) só são lidas em módulos de servidor (`server-only`); nenhuma variável é `NEXT_PUBLIC_`.
 - Toda leitura e escrita da interface passa pela sessão do usuário e pelas policies de RLS (`npm run test:rls` cobre os casos de isolamento).
 - Tokens de convite são guardados só como SHA-256; o link aparece uma vez para o dono.
 - Webhook autenticado por segredo comparado em tempo constante.

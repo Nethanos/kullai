@@ -10,8 +10,8 @@ import { insertEvents } from "@/lib/db/events";
 import { storeDocument } from "@/lib/db/documents";
 import { DocxError, docxToText } from "@/lib/documents/docx";
 import { setMaterialPurchased } from "@/lib/db/materials";
-import { ExtractionError } from "@/lib/extraction/extract";
-import { getGemini } from "@/lib/extraction/gemini";
+import { ExtractionError, UnsupportedMediaError } from "@/lib/extraction/extract";
+import { getAiModels } from "@/lib/extraction/models";
 import { withUsageSink } from "@/lib/extraction/usage";
 import { extractListFromMedia, extractListFromSpreadsheet } from "@/lib/extraction/materials-list";
 import type { MaterialsList, MediaType } from "@/lib/extraction/schema";
@@ -39,6 +39,10 @@ function importErrorMessage(error: unknown): string {
   }
   if (error instanceof DocxError) {
     return error.reason === "empty" ? "O documento está vazio." : "Não foi possível abrir o documento. Salve como .docx e tente de novo.";
+  }
+  if (error instanceof UnsupportedMediaError) {
+    console.warn("[materials/import] unsupported by the AI model", error.message);
+    return "Este formato não pode ser lido. Envie como PDF, JPG ou PNG.";
   }
   if (error instanceof ExtractionError) {
     return "A leitura pela IA falhou. Tente de novo em instantes.";
@@ -125,19 +129,18 @@ export async function importFileAction(_prev: ImportState, form: FormData): Prom
       destination = await registerProposal(projectId.data, importId, result.list, result.summary, "document", imported);
     } else if (docType?.kind === "docx") {
       const { text } = docxToText(bytes);
-      const { ai, model } = getGemini();
+      const ai = getAiModels();
       const list = await withAiUsage(projectId.data, importId, mediaType, () =>
-        extractListFromSpreadsheet({ ai, model, chunks: [text], fileName: file.name, now, source: "text" }),
+        extractListFromSpreadsheet({ ai, chunks: [text], fileName: file.name, now, source: "text" }),
       );
       if (list === null) return { error: NOT_A_LIST };
       const items = list.items.length === 1 ? "1 item" : `${list.items.length} itens`;
       destination = await registerProposal(projectId.data, importId, list, `Arquivo: ${file.name} (${items})`, "document", imported);
     } else {
-      const { ai, model } = getGemini();
+      const ai = getAiModels();
       const list = await withAiUsage(projectId.data, importId, mediaType, () =>
         extractListFromMedia({
           ai,
-          model,
           media: { base64: Buffer.from(bytes).toString("base64"), mimeType: docType?.mimeType ?? file.type },
           fileName: file.name,
           now,

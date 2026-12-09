@@ -42,15 +42,43 @@ const googleSchema = z.object({
   GOOGLE_CLIENT_SECRET: nonEmpty,
 });
 
-const geminiSchema = z.object({
-  GEMINI_API_KEY: nonEmpty,
-  /** Empty or missing → default model. */
-  GEMINI_MODEL: z
-    .string()
-    .trim()
-    .optional()
-    .transform((model) => model || "gemini-3.5-flash"),
-});
+const optionalText = z
+  .string()
+  .trim()
+  .optional()
+  .transform((value) => (value === "" ? undefined : value));
+
+const aiSchema = z
+  .object({
+    /**
+     * Model for classification and extraction, as `provider:model[@effort]` (see
+     * `src/lib/ai/registry.ts`). Missing → `gemini:<GEMINI_MODEL>`.
+     */
+    AI_MODEL: optionalText,
+    /** Speech-to-text for models that don't read audio, e.g. `groq:whisper-large-v3-turbo`. */
+    AI_TRANSCRIBER: optionalText,
+    /** Legacy: Gemini model when `AI_MODEL` is missing. */
+    GEMINI_MODEL: optionalText,
+    /** Keys: only the chosen providers' are needed. */
+    GEMINI_API_KEY: optionalText,
+    OPENAI_API_KEY: optionalText,
+    ANTHROPIC_API_KEY: optionalText,
+    DEEPINFRA_API_KEY: optionalText,
+    GROQ_API_KEY: optionalText,
+    MISTRAL_API_KEY: optionalText,
+  })
+  .transform((env) => ({
+    model: env.AI_MODEL ?? `gemini:${env.GEMINI_MODEL ?? "gemini-3.5-flash"}`,
+    transcriber: env.AI_TRANSCRIBER ?? null,
+    keys: {
+      gemini: env.GEMINI_API_KEY,
+      openai: env.OPENAI_API_KEY,
+      anthropic: env.ANTHROPIC_API_KEY,
+      deepinfra: env.DEEPINFRA_API_KEY,
+      groq: env.GROQ_API_KEY,
+      mistral: env.MISTRAL_API_KEY,
+    },
+  }));
 
 const evolutionSchema = z.object({
   EVOLUTION_API_URL: z.url().transform((url) => url.replace(/\/+$/, "")),
@@ -85,7 +113,7 @@ export type SupabaseEnv = z.infer<typeof supabaseSchema>;
 export type SupabaseServiceEnv = z.infer<typeof supabaseServiceSchema>;
 export type AppEnv = z.infer<typeof appSchema>;
 export type GoogleEnv = z.infer<typeof googleSchema>;
-export type GeminiEnv = z.infer<typeof geminiSchema>;
+export type AiEnv = z.infer<typeof aiSchema>;
 export type EvolutionEnv = z.infer<typeof evolutionSchema>;
 export type StripeEnv = z.infer<typeof stripeSchema>;
 
@@ -120,8 +148,8 @@ export const getGoogleEnv = memo((): GoogleEnv | null => {
   return result.success ? result.data : null;
 });
 
-/** Gemini: multimodal extraction (webhook, harness and test script). */
-export const getGeminiEnv = memo(() => parseEnv(geminiSchema, "gemini"));
+/** AI models and provider keys: extraction (webhook, harness, imports and scripts). */
+export const getAiEnv = memo(() => parseEnv(aiSchema, "ai"));
 
 /** Evolution API + webhook secret: needed only by the WhatsApp webhook. */
 export const getEvolutionEnv = memo(() => parseEnv(evolutionSchema, "evolution"));

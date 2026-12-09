@@ -16,11 +16,18 @@
  */
 import { existsSync } from "node:fs";
 import { deflateRawSync } from "node:zlib";
-import { GoogleGenAI, MediaModality, type Schema } from "@google/genai";
+import { MediaModality } from "@google/genai";
 import { z } from "zod";
-import { getGeminiEnv } from "../src/env";
+import { getAiEnv } from "../src/env";
+import { anthropicUsage, messageRequest } from "../src/lib/ai/anthropic";
+import { geminiUsage } from "../src/lib/ai/gemini";
+import { chatRequest, openAIUsage } from "../src/lib/ai/openai-compatible";
+import { toGeminiSchema, toStrictJsonSchema, type JsonSchema, type OutputSchema } from "../src/lib/ai/output-schema";
+import { API_KEY_VARIABLES, createModel, createTranscriber, formatModelSpec, parseModelSpec } from "../src/lib/ai/registry";
+import { oggDurationSeconds } from "../src/lib/ai/transcription";
+import type { GenerateRequest } from "../src/lib/ai/types";
 import { parseMessagesUpsert } from "../src/lib/evolution/schema";
-import { extractEvent } from "../src/lib/extraction/extract";
+import { UnsupportedMediaError, extractEvent, messageContent, type AiModels } from "../src/lib/extraction/extract";
 import { MAX_CANDIDATES, candidatesForExpense, keywords, suggestExpenseItems } from "../src/lib/extraction/expense-items";
 import {
   EXPENSE_CATEGORIES,
@@ -35,10 +42,10 @@ import {
   MaterialsListAISchema,
   TaskSchema,
   EVENT_TYPES,
-  geminiEventSchema,
-  geminiListItemSchema,
-  geminiListResponseSchema,
-  geminiResponseSchema,
+  eventOutputSchema,
+  extractionOutputSchema,
+  listItemOutputSchema,
+  listOutputSchema,
   toExtractedEvent,
   toExtractedEvents,
   type Extraction,
@@ -249,8 +256,61 @@ function upsert(message: Record<string, unknown>, key: Partial<{ remoteJid: stri
 // Offline suite
 // ---------------------------------------------------------------------------
 
-function geminiProperties(schema: Schema): Record<string, Schema> {
-  return schema.properties ?? {};
+function properties(schema: OutputSchema | undefined): Readonly<Record<string, OutputSchema>> {
+  return schema?.type === "object" ? schema.properties : {};
+}
+
+function child(schema: OutputSchema | undefined, key: string): OutputSchema | undefined {
+  return properties(schema)[key];
+}
+
+function itemsOf(schema: OutputSchema | undefined): OutputSchema | undefined {
+  return schema?.type === "array" ? schema.items : undefined;
+}
+
+/** Every object closed and fully required; no keyword the strict dialects reject. */
+function assertStrict(schema: JsonSchema, path: string): void {
+  for (const keyword of ["nullable", "maxItems", "propertyOrdering", "minimum", "maximum", "minLength", "maxLength", "oneOf"]) {
+    assert(!(keyword in schema), `${path}: '${keyword}' not allowed in strict JSON Schema`);
+  }
+  const visit = (value: unknown, at: string) => {
+    if (isJsonObject(value)) assertStrict(value, at);
+  };
+  if (schema.type === "object") {
+    assertEqual(schema.additionalProperties, false, `${path} additionalProperties`);
+    const props = isJsonObject(schema.properties) ? schema.properties : {};
+    assertEqual(schema.required, Object.keys(props), `${path} required`);
+    for (const [key, value] of Object.entries(props)) visit(value, `${path}.${key}`);
+  }
+  visit(schema.items, `${path}[]`);
+  if (Array.isArray(schema.anyOf)) schema.anyOf.forEach((branch, index) => visit(branch, `${path}|${index}`));
+}
+
+function isJsonObject(value: unknown): value is JsonSchema {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Minimal Ogg Opus stream: OpusHead page + last page with the given granule position. */
+function oggOpus(preSkip: number, granule: number): Uint8Array {
+  const page = (payload: Uint8Array, position: bigint) => {
+    const header = new Uint8Array(28 + payload.length);
+    const view = new DataView(header.buffer);
+    header.set([0x4f, 0x67, 0x67, 0x53]);
+    view.setBigInt64(6, position, true);
+    header[26] = 1;
+    header[27] = payload.length;
+    header.set(payload, 28);
+    return header;
+  };
+  const head = new Uint8Array(19);
+  head.set(new TextEncoder().encode("OpusHead"));
+  new DataView(head.buffer).setUint16(10, preSkip, true);
+  const first = page(head, BigInt(0));
+  const last = page(new Uint8Array([1, 2, 3]), BigInt(granule));
+  const bytes = new Uint8Array(first.length + 50 + last.length);
+  bytes.set(first);
+  bytes.set(last, first.length + 50);
+  return bytes;
 }
 
 async function offlineSuite(): Promise<void> {
@@ -302,17 +362,18 @@ async function offlineSuite(): Promise<void> {
     assertEqual(toExtractedEvents(ExtractionSchema.parse(withEmptyList)).map((e) => e.event_type), ["daily_log"], "empty list dropped");
   });
 
-  await test(suite, "Gemini responseSchema is in parity with Zod", () => {
-    const root = geminiProperties(geminiResponseSchema);
+  await test(suite, "output schema is in parity with Zod", () => {
+    const root = properties(extractionOutputSchema);
     assertEqual(Object.keys(root).sort(), Object.keys(ExtractionObjectSchema.shape).sort(), "root fields");
-    assertEqual([...(geminiResponseSchema.required ?? [])].sort(), Object.keys(root).sort(), "root required");
-    assertEqual(root.events?.items, geminiEventSchema, "events uses the event schema");
-    assertEqual(root.events?.maxItems, String(MAX_EVENTS_PER_MESSAGE), "events limit");
+    const events = root.events;
+    assert(events?.type === "array", "events is an array");
+    assertEqual(events.items, eventOutputSchema, "events uses the event schema");
+    assertEqual(events.maxItems, MAX_EVENTS_PER_MESSAGE, "events limit");
 
-    const event = geminiProperties(geminiEventSchema);
+    const event = properties(eventOutputSchema);
     assertEqual(Object.keys(event).sort(), Object.keys(AIEventObjectSchema.shape).sort(), "event fields");
-    assertEqual([...(geminiEventSchema.required ?? [])].sort(), Object.keys(event).sort(), "event required");
-    assertEqual(event.event_type?.enum, [...EVENT_TYPES], "event_type enum");
+    const eventType = event.event_type;
+    assertEqual(eventType?.type === "string" ? eventType.enum : null, EVENT_TYPES, "event_type enum");
 
     const nested = {
       task: TaskSchema,
@@ -321,21 +382,41 @@ async function offlineSuite(): Promise<void> {
       materials_list: MaterialsListAISchema,
     } as const;
     for (const [key, zodSchema] of Object.entries(nested)) {
-      const gemini = event[key];
-      assert(gemini !== undefined, `field ${key} missing from responseSchema`);
-      assert(gemini.nullable === true, `${key} should be nullable`);
-      const props = geminiProperties(gemini);
-      assertEqual(Object.keys(props).sort(), Object.keys(zodSchema.shape).sort(), `fields of ${key}`);
-      assertEqual([...(gemini.required ?? [])].sort(), Object.keys(props).sort(), `required of ${key}`);
+      const output = event[key];
+      assert(output !== undefined, `field ${key} missing from the output schema`);
+      assert(output.nullable === true, `${key} should be nullable`);
+      assertEqual(Object.keys(properties(output)).sort(), Object.keys(zodSchema.shape).sort(), `fields of ${key}`);
     }
-    assertEqual(geminiProperties(event.expense ?? {}).category?.enum, [...EXPENSE_CATEGORIES], "category enum");
+    const category = child(event.expense, "category");
+    assertEqual(category?.type === "string" ? category.enum : null, EXPENSE_CATEGORIES, "category enum");
 
-    const itemProps = geminiProperties(geminiListItemSchema);
-    assertEqual(Object.keys(itemProps).sort(), Object.keys(ListItemSchema.shape).sort(), "list item fields");
-    assertEqual([...(geminiListItemSchema.required ?? [])].sort(), Object.keys(itemProps).sort(), "item required");
-    assertEqual(geminiProperties(event.materials_list ?? {}).items?.items, geminiListItemSchema, "list items in the classifier");
-    assertEqual(geminiProperties(geminiListResponseSchema).items?.items, geminiListItemSchema, "items in the spreadsheet extractor");
-    assertEqual(geminiListResponseSchema.nullable, false, "spreadsheet extractor is not nullable");
+    assertEqual(Object.keys(properties(listItemOutputSchema)).sort(), Object.keys(ListItemSchema.shape).sort(), "list item fields");
+    assertEqual(itemsOf(child(event.materials_list, "items")), listItemOutputSchema, "list items in the classifier");
+    assertEqual(itemsOf(child(listOutputSchema, "items")), listItemOutputSchema, "items in the list extractor");
+    assertEqual(listOutputSchema.nullable, false, "list extractor is not nullable");
+  });
+
+  await test(suite, "output schema → Gemini: required in declaration order, nullable, maxItems as text", () => {
+    const gemini = toGeminiSchema(extractionOutputSchema);
+    assertEqual(gemini.required, ["transcript_or_summary", "events"], "root required");
+    assertEqual(gemini.propertyOrdering, ["transcript_or_summary", "events"], "root ordering");
+    assertEqual(gemini.properties?.events?.maxItems, String(MAX_EVENTS_PER_MESSAGE), "events limit");
+    const task = gemini.properties?.events?.items?.properties?.task;
+    assertEqual(task?.nullable, true, "task nullable");
+    assertEqual(task?.required, ["title", "assignee", "due_date", "blocks_stage", "affected_stage"], "task required");
+  });
+
+  await test(suite, "output schema → strict JSON Schema: closed objects, nullable as anyOf, limit as a hint", () => {
+    for (const [name, schema] of Object.entries({ extraction: extractionOutputSchema, list: listOutputSchema })) {
+      assertStrict(toStrictJsonSchema(schema), name);
+    }
+    const json = JSON.stringify(toStrictJsonSchema(extractionOutputSchema));
+    assert(json.includes(`No máximo ${MAX_EVENTS_PER_MESSAGE} itens.`), "events limit in the description");
+    assertEqual(
+      toStrictJsonSchema({ type: "string", nullable: true, description: "x" }),
+      { anyOf: [{ type: "string" }, { type: "null" }], description: "x" },
+      "nullable string",
+    );
   });
 
   await test(suite, "list: computes total as quantity × unit price and drops an empty list", () => {
@@ -644,31 +725,149 @@ async function offlineSuite(): Promise<void> {
     assertEqual(parseDecimalInput("abc"), null, "abc");
   });
 
-  await test(suite, "usage record: tokens per modality, audio, cache and thinking", () => {
-    const record = usageRecord(
-      "classification",
-      "gemini-x",
-      {
-        promptTokenCount: 2500,
-        cachedContentTokenCount: 1000,
-        candidatesTokenCount: 300,
-        thoughtsTokenCount: 120,
-        promptTokensDetails: [
-          { modality: MediaModality.TEXT, tokenCount: 1540 },
-          { modality: MediaModality.AUDIO, tokenCount: 960 },
-        ],
-      },
-      1234.6,
-      true,
-    );
+  await test(suite, "usage: Gemini, OpenAI and Claude counts in one convention", () => {
+    const gemini = geminiUsage({
+      promptTokenCount: 2500,
+      cachedContentTokenCount: 1000,
+      candidatesTokenCount: 300,
+      thoughtsTokenCount: 120,
+      promptTokensDetails: [
+        { modality: MediaModality.TEXT, tokenCount: 1540 },
+        { modality: MediaModality.AUDIO, tokenCount: 960 },
+      ],
+    });
     assertEqual(
-      [record.inputTokens, record.cachedTokens, record.audioTokens, record.outputTokens, record.thinkingTokens, record.latencyMs],
-      [2500, 1000, 960, 300, 120, 1235],
-      "counts",
+      [gemini.inputTokens, gemini.cachedTokens, gemini.audioTokens, gemini.outputTokens, gemini.thinkingTokens],
+      [2500, 1000, 960, 300, 120],
+      "gemini",
     );
-    assertEqual(record.inputByModality, { TEXT: 1540, AUDIO: 960 }, "per modality");
-    const empty = usageRecord("list", "gemini-x", undefined, -5, false);
-    assertEqual([empty.inputTokens, empty.audioTokens, empty.latencyMs, empty.ok], [0, 0, 0, false], "missing metadata");
+    assertEqual(gemini.inputByModality, { TEXT: 1540, AUDIO: 960 }, "gemini per modality");
+    assertEqual(geminiUsage(undefined).inputTokens, 0, "gemini without metadata");
+
+    // OpenAI: completion_tokens includes reasoning.
+    const openai = openAIUsage({
+      prompt_tokens: 1600,
+      completion_tokens: 420,
+      total_tokens: 2020,
+      prompt_tokens_details: { cached_tokens: 1024 },
+      completion_tokens_details: { reasoning_tokens: 120 },
+    });
+    assertEqual([openai.inputTokens, openai.cachedTokens, openai.outputTokens, openai.thinkingTokens], [1600, 1024, 300, 120], "openai");
+
+    // Claude: input_tokens excludes cache reads and writes; output_tokens includes thinking.
+    const claude = anthropicUsage({
+      input_tokens: 100,
+      cache_read_input_tokens: 1500,
+      cache_creation_input_tokens: 0,
+      output_tokens: 300,
+      output_tokens_details: { thinking_tokens: 0 },
+    });
+    assertEqual([claude.inputTokens, claude.cachedTokens, claude.outputTokens], [1600, 1500, 300], "claude");
+
+    const record = usageRecord("classification", { provider: "gemini", model: "gemini-x" }, gemini, 1234.6, true);
+    assertEqual([record.provider, record.model, record.latencyMs, record.audioSeconds], ["gemini", "gemini-x", 1235, null], "record");
+    assertEqual(usageRecord("list", { provider: "gemini", model: "x" }, gemini, -5, false).latencyMs, 0, "negative latency");
+  });
+
+  await test(suite, "model spec: provider:model[@effort], default effort per provider", () => {
+    assertEqual(parseModelSpec("gemini:gemini-3.6-flash"), { provider: "gemini", model: "gemini-3.6-flash", effort: "low" }, "gemini");
+    assertEqual(parseModelSpec(" openai:gpt-6-luna@low "), { provider: "openai", model: "gpt-6-luna", effort: "low" }, "openai");
+    const deepinfra = parseModelSpec("deepinfra:mistralai/Mistral-Small-3.2-24B-Instruct-2506");
+    assertEqual([deepinfra.model, deepinfra.effort], ["mistralai/Mistral-Small-3.2-24B-Instruct-2506", null], "model with slash, no effort sent");
+    assertEqual(parseModelSpec("openai:gpt-4.1-mini").effort, null, "openai: model default unless asked");
+    assertEqual(formatModelSpec(parseModelSpec("anthropic:claude-haiku-5-5@none")), "anthropic:claude-haiku-5-5@none", "format");
+    for (const bad of ["gpt-6-luna", "foo:bar", "openai:", "openai:x@turbo"]) {
+      let threw = false;
+      try {
+        parseModelSpec(bad);
+      } catch {
+        threw = true;
+      }
+      assert(threw, `'${bad}' should be rejected`);
+    }
+    let message = "";
+    try {
+      createModel(parseModelSpec("anthropic:claude-haiku-5-5"), {});
+    } catch (error) {
+      message = error instanceof Error ? error.message : "";
+    }
+    assert(message.includes(API_KEY_VARIABLES.anthropic), "missing key names the variable");
+    let transcriberRejected = false;
+    try {
+      createTranscriber(parseModelSpec("anthropic:claude-haiku-5-5"), { anthropic: "x" });
+    } catch {
+      transcriberRejected = true;
+    }
+    assert(transcriberRejected, "Claude has no transcription");
+  });
+
+  const request: GenerateRequest = {
+    system: "Instrução",
+    content: [
+      { kind: "media", base64: "QUJD", mimeType: "application/pdf", fileName: "orcamento.pdf" },
+      { kind: "media", base64: "REVG", mimeType: "image/jpeg" },
+      { kind: "text", text: "Legenda" },
+    ],
+    schemaName: "message_extraction",
+    schema: extractionOutputSchema,
+    maxOutputTokens: 1000,
+  };
+
+  await test(suite, "OpenAI-compatible request: strict json_schema, PDF as file, image as data URL", () => {
+    const body = chatRequest(request, { provider: "openai", model: "gpt-6-luna", effort: "none" });
+    assertEqual(body.reasoning_effort, "none", "reasoning effort");
+    assertEqual(body.max_completion_tokens, 1000, "max_completion_tokens");
+    assert(body.response_format?.type === "json_schema" && body.response_format.json_schema.strict === true, "strict schema");
+    const user = body.messages[1];
+    assert(user?.role === "user" && Array.isArray(user.content), "user content parts");
+    assertEqual(user.content[0], { type: "file", file: { filename: "orcamento.pdf", file_data: "data:application/pdf;base64,QUJD" } }, "pdf");
+    assertEqual(user.content[1], { type: "image_url", image_url: { url: "data:image/jpeg;base64,REVG", detail: "high" } }, "image");
+
+    const groq = chatRequest({ ...request, maxOutputTokens: 65_536 }, { provider: "groq", model: "qwen", effort: "none" });
+    assertEqual([groq.max_tokens, groq.reasoning_effort, groq.max_completion_tokens], [16_384, undefined, undefined], "groq params, capped output");
+    assertEqual(chatRequest(request, { provider: "openai", model: "gpt-4.1-mini", effort: null }).reasoning_effort, undefined, "no effort unless asked");
+  });
+
+  await test(suite, "Claude request: cached instruction, thinking off by default, json_schema output", () => {
+    const body = messageRequest(request, { model: "claude-haiku-5-5", effort: "none" });
+    assertEqual(body.thinking, { type: "disabled" }, "thinking");
+    assertEqual(body.output_config?.effort, undefined, "no effort without thinking");
+    assertEqual(body.output_config?.format?.type, "json_schema", "format");
+    assert(Array.isArray(body.system) && body.system[0]?.cache_control?.type === "ephemeral", "cached system");
+    const content = body.messages[0]?.content;
+    assert(Array.isArray(content) && content[0]?.type === "document" && content[1]?.type === "image", "pdf and image blocks");
+    const thinking = messageRequest(request, { model: "claude-haiku-5-5", effort: "low" });
+    assertEqual([thinking.thinking, thinking.output_config?.effort], [{ type: "adaptive" }, "low"], "effort");
+    const defaults = messageRequest(request, { model: "claude-sonnet-5-5", effort: null });
+    assertEqual([defaults.thinking, defaults.output_config?.effort], [undefined, undefined], "model defaults");
+  });
+
+  await test(suite, "message content: inline when the model reads it, otherwise a permanent error", async () => {
+    const model = createModel(parseModelSpec("anthropic:claude-haiku-5-5"), { anthropic: "offline" });
+    const ai: AiModels = { model, transcriber: null };
+    const photo = await messageContent(ai, " nota ", { base64: "QUJD", mimeType: "image/jpeg" });
+    assertEqual(photo.map((part) => part.kind), ["media", "text"], "photo + caption");
+    const refused = async (mimeType: string) => {
+      try {
+        await messageContent(ai, null, { base64: "QUJD", mimeType });
+      } catch (error) {
+        return error instanceof UnsupportedMediaError ? error.message : `other error: ${String(error)}`;
+      }
+      return "accepted";
+    };
+    const audio = await refused("audio/ogg; codecs=opus");
+    assert(audio.includes("does not read audio/ogg") && audio.includes("AI_TRANSCRIBER"), `audio without transcriber: ${audio}`);
+    assert((await refused("image/heic")).includes("does not read image/heic"), "HEIC refused before the call");
+
+    const gemini = createModel(parseModelSpec("gemini:gemini-3.6-flash"), { gemini: "offline" });
+    assert(gemini.canRead("image/heic") && gemini.canRead("audio/ogg"), "Gemini reads HEIC and audio");
+    const groq = createModel(parseModelSpec("groq:qwen/qwen3.8-27b"), { groq: "offline" });
+    assert(groq.canRead("image/png") && !groq.canRead("application/pdf"), "Groq: images, no PDF");
+  });
+
+  await test(suite, "Ogg Opus duration from the last granule position minus pre-skip", () => {
+    assertEqual(oggDurationSeconds(oggOpus(312, 312 + 48_000 * 7.5)), 7.5, "7.5 s");
+    assertEqual(oggDurationSeconds(new Uint8Array([1, 2, 3])), null, "not ogg");
   });
 }
 
@@ -760,8 +959,11 @@ const EXPENSE_ITEM_LIVE = "expense linked to a list item → suggests the 60x60 
 async function liveSuite(live: boolean, requireLive: boolean): Promise<void> {
   const suite = "live";
   const names = [...LIVE_CASES.map((liveCase) => liveCase.name), EXPENSE_ITEM_LIVE];
-  if (!live || !process.env.GEMINI_API_KEY) {
-    const reason = !live ? "calls Gemini (paid): run npm run test:live" : "GEMINI_API_KEY missing";
+  const env = getAiEnv();
+  const spec = parseModelSpec(env.model);
+  const hasKey = env.keys[spec.provider] !== undefined;
+  if (!live || !hasKey) {
+    const reason = !live ? "calls the AI (paid): run npm run test:live" : `${API_KEY_VARIABLES[spec.provider]} missing`;
     for (const name of names) {
       if (requireLive) outcomes.push({ suite, name, status: "fail", detail: reason });
       else skip(suite, name, reason);
@@ -769,13 +971,14 @@ async function liveSuite(live: boolean, requireLive: boolean): Promise<void> {
     return;
   }
 
-  const env = getGeminiEnv();
-  const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
+  const ai: AiModels = {
+    model: createModel(spec, env.keys),
+    transcriber: env.transcriber === null ? null : createTranscriber(parseModelSpec(env.transcriber), env.keys),
+  };
   for (const liveCase of LIVE_CASES) {
     await test(suite, liveCase.name, async () => {
       const extraction = await extractEvent({
         ai,
-        model: env.GEMINI_MODEL,
         text: liveCase.text,
         media: null,
         now: REFERENCE_NOW,
@@ -801,7 +1004,7 @@ async function liveSuite(live: boolean, requireLive: boolean): Promise<void> {
     ];
     const expense = { description: "Porcelanato 60x60, 38 m²", total_amount: 4380.9, payee: "Leroy Merlin" };
     const candidates = candidatesForExpense(expense.description, pending);
-    const items = await suggestExpenseItems({ ai, model: env.GEMINI_MODEL, expense, candidates });
+    const items = await suggestExpenseItems({ ai, expense, candidates });
     assertEqual(items, ["porc60"], "suggested items");
   });
 }
@@ -821,7 +1024,7 @@ async function main(): Promise<void> {
   for (const outcome of outcomes) {
     if (outcome.suite !== currentSuite) {
       currentSuite = outcome.suite;
-      console.log(`\n${currentSuite === "live" ? `Live suite (Gemini ${process.env.GEMINI_MODEL || "gemini-3.5-flash"})` : "Offline suite"}`);
+      console.log(`\n${currentSuite === "live" ? `Live suite (${getAiEnv().model})` : "Offline suite"}`);
     }
     const detail = outcome.detail ? `  (${outcome.detail})` : "";
     console.log(`  ${symbol[outcome.status]} ${outcome.name}${detail}`);

@@ -1,10 +1,21 @@
-import { ThinkingLevel, type GenerateContentResponse, type GoogleGenAI, type Part, type Schema } from "@google/genai";
 import type { z } from "zod";
+import type { OutputSchema } from "@/lib/ai/output-schema";
+import {
+  EMPTY_USAGE,
+  mediaKind,
+  normalizeMimeType,
+  type ContentPart,
+  type GenerateResult,
+  type ModelClient,
+  type Transcriber,
+} from "@/lib/ai/types";
 import { buildSystemInstruction } from "./prompt";
-import { ExtractionSchema, geminiResponseSchema, type Extraction } from "./schema";
+import { ExtractionSchema, extractionOutputSchema, type Extraction } from "./schema";
 import { reportUsage, usageRecord } from "./usage";
 
-/** Gemini's inline payload limit is 20MB per request; we keep a margin for text/instruction. */
+export { normalizeMimeType };
+
+/** Inline payload limit (Gemini: 20 MB per request; others are similar or larger); margin for the text. */
 export const MAX_INLINE_MEDIA_BYTES = 18 * 1024 * 1024;
 
 export interface MediaInput {
@@ -14,20 +25,19 @@ export interface MediaInput {
   mimeType: string;
 }
 
+/** Models of one flow: the extractor and, for extractors that don't read audio, a transcriber. */
+export interface AiModels {
+  model: ModelClient;
+  transcriber: Transcriber | null;
+}
+
 export interface ExtractInput {
-  ai: GoogleGenAI;
-  model: string;
+  ai: AiModels;
   /** Message text or media caption. */
   text: string | null;
   media: MediaInput | null;
   /** Reference instant for resolving relative dates. */
   now: Date;
-}
-
-/** Strips mimetype parameters (`audio/ogg; codecs=opus` → `audio/ogg`), keeping the original type. */
-export function normalizeMimeType(mimeType: string): string {
-  const base = mimeType.split(";")[0];
-  return (base ?? mimeType).trim().toLowerCase();
 }
 
 /** Approximate decoded size of a base64 string. */
@@ -43,19 +53,52 @@ export class ExtractionError extends Error {
   }
 }
 
-function buildParts(text: string | null, media: MediaInput | null): Part[] {
-  const parts: Part[] = [];
+/**
+ * The configured model can't read this media (and there is no conversion for it). Permanent:
+ * retrying gives the same result, so ingestion filters the message instead of failing.
+ */
+export class UnsupportedMediaError extends ExtractionError {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsupportedMediaError";
+  }
+}
+
+/** Throws `UnsupportedMediaError` when the model doesn't read the (normalized) mimetype. */
+export function assertReadable(model: ModelClient, mimeType: string): void {
+  if (!model.canRead(mimeType)) throw new UnsupportedMediaError(`${model.provider}:${model.model} does not read ${mimeType}`);
+}
+
+/**
+ * Message → model content. Media goes inline when the model reads it; audio otherwise goes
+ * through the transcriber and becomes text. Throws when the model can't read the media.
+ */
+export async function messageContent(ai: AiModels, text: string | null, media: MediaInput | null): Promise<ContentPart[]> {
+  const parts: ContentPart[] = [];
   if (media) {
     if (base64ByteLength(media.base64) > MAX_INLINE_MEDIA_BYTES) {
-      throw new ExtractionError(
-        `Media exceeds the ${MAX_INLINE_MEDIA_BYTES / (1024 * 1024)}MB limit for inline upload to Gemini`,
-      );
+      throw new ExtractionError(`Media exceeds the ${MAX_INLINE_MEDIA_BYTES / (1024 * 1024)}MB limit for inline upload`);
     }
-    parts.push({ inlineData: { data: media.base64, mimeType: normalizeMimeType(media.mimeType) } });
+    const mimeType = normalizeMimeType(media.mimeType);
+    if (ai.model.canRead(mimeType)) {
+      parts.push({ kind: "media", base64: media.base64, mimeType });
+    } else if (mediaKind(mimeType) === "audio" && ai.transcriber !== null) {
+      const transcript = await transcribe(ai.transcriber, { base64: media.base64, mimeType });
+      // Silence or noise: the classifier sees that there is nothing said and returns no event.
+      parts.push({
+        kind: "text",
+        text: transcript === ""
+          ? "Áudio sem fala reconhecível."
+          : `Transcrição automática do áudio (pode conter erros de reconhecimento):\n${transcript}`,
+      });
+    } else {
+      const hint = mediaKind(mimeType) === "audio" ? " (set AI_TRANSCRIBER)" : "";
+      throw new UnsupportedMediaError(`${ai.model.provider}:${ai.model.model} does not read ${mimeType}${hint}`);
+    }
   }
   const trimmed = text?.trim() ?? "";
   if (trimmed !== "") {
-    parts.push({ text: media ? `Legenda/texto que acompanha a mídia:\n${trimmed}` : trimmed });
+    parts.push({ kind: "text", text: media ? `Legenda/texto que acompanha a mídia:\n${trimmed}` : trimmed });
   }
   if (parts.length === 0) {
     throw new ExtractionError("Message has no text and no media");
@@ -63,75 +106,60 @@ function buildParts(text: string | null, media: MediaInput | null): Part[] {
   return parts;
 }
 
+async function transcribe(transcriber: Transcriber, audio: MediaInput): Promise<string> {
+  const started = performance.now();
+  const transcript = await transcriber.transcribe(audio);
+  await reportUsage(usageRecord("transcription", transcriber, EMPTY_USAGE, performance.now() - started, true, transcript.audioSeconds));
+  return transcript.text;
+}
+
 export interface GenerateJsonInput<T> {
-  ai: GoogleGenAI;
-  model: string;
-  parts: Part[];
-  systemInstruction: string;
-  responseSchema: Schema;
+  model: ModelClient;
+  content: readonly ContentPart[];
+  system: string;
+  /** Response format name (letters, digits, `_`, `-`). */
+  schemaName: string;
+  schema: OutputSchema;
   zodSchema: z.ZodType<T>;
-  maxOutputTokens?: number;
+  maxOutputTokens: number;
   /** Call name in the usage record (e.g. "classification", "list"). */
   label: string;
 }
 
-/** Gemini call with structured output, always validated with Zod before being returned. */
-export async function generateJson<T>({
-  ai,
-  model,
-  parts,
-  systemInstruction,
-  responseSchema,
-  zodSchema,
-  maxOutputTokens,
-  label,
-}: GenerateJsonInput<T>): Promise<T> {
+/** Model call with structured output, always validated with Zod before being returned. */
+export async function generateJson<T>({ model, label, zodSchema, ...request }: GenerateJsonInput<T>): Promise<T> {
   const started = performance.now();
-  const response = await ai.models.generateContent({
-    model,
-    contents: [{ role: "user", parts }],
-    config: {
-      systemInstruction,
-      // Gemini 3: keep the default temperature (low values degrade reasoning) and short thinking,
-      // enough to classify and extract; the default (high) level makes the response slow.
-      thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      responseMimeType: "application/json",
-      responseSchema,
-      ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
-    },
-  });
+  const result = await model.generate(request);
   const latencyMs = performance.now() - started;
 
   // Tokens are billed even when the answer is rejected: usage is reported in both cases.
   let parsed: T;
   try {
-    parsed = parseResponse(response, zodSchema);
+    parsed = parseResult(result, zodSchema, model);
   } catch (error) {
-    await reportUsage(usageRecord(label, model, response.usageMetadata, latencyMs, false));
+    await reportUsage(usageRecord(label, model, result.usage, latencyMs, false));
     throw error;
   }
-  await reportUsage(usageRecord(label, model, response.usageMetadata, latencyMs, true));
+  await reportUsage(usageRecord(label, model, result.usage, latencyMs, true));
   return parsed;
 }
 
-function parseResponse<T>(response: GenerateContentResponse, zodSchema: z.ZodType<T>): T {
-  const raw = response.text;
-  if (raw === undefined || raw.trim() === "") {
-    const reason = response.candidates?.[0]?.finishReason ?? "unknown";
-    throw new ExtractionError(`Gemini returned an empty response (finishReason: ${reason})`);
+function parseResult<T>(result: GenerateResult, zodSchema: z.ZodType<T>, model: ModelClient): T {
+  const name = `${model.provider}:${model.model}`;
+  if (result.text === null || result.text.trim() === "") {
+    throw new ExtractionError(`${name} returned an empty response (finish: ${result.finishReason})`);
   }
 
   let json: unknown;
   try {
-    json = JSON.parse(raw);
+    json = JSON.parse(result.text);
   } catch (cause) {
-    const reason = response.candidates?.[0]?.finishReason ?? "unknown";
-    throw new ExtractionError(`Gemini returned invalid JSON (finishReason: ${reason})`, { cause });
+    throw new ExtractionError(`${name} returned invalid JSON (finish: ${result.finishReason})`, { cause });
   }
 
   const parsed = zodSchema.safeParse(json);
   if (!parsed.success) {
-    throw new ExtractionError(`Gemini response does not match the schema: ${parsed.error.message}`, {
+    throw new ExtractionError(`${name} response does not match the schema: ${parsed.error.message}`, {
       cause: parsed.error,
     });
   }
@@ -139,16 +167,16 @@ function parseResponse<T>(response: GenerateContentResponse, zodSchema: z.ZodTyp
 }
 
 /**
- * Classifies and extracts structured data from a message (text and/or media) via Gemini.
+ * Classifies and extracts structured data from a message (text and/or media).
  * The response is always validated with Zod before being returned.
  */
-export async function extractEvent({ ai, model, text, media, now }: ExtractInput): Promise<Extraction> {
+export async function extractEvent({ ai, text, media, now }: ExtractInput): Promise<Extraction> {
   return generateJson({
-    ai,
-    model,
-    parts: buildParts(text, media),
-    systemInstruction: buildSystemInstruction(now),
-    responseSchema: geminiResponseSchema,
+    model: ai.model,
+    content: await messageContent(ai, text, media),
+    system: buildSystemInstruction(now),
+    schemaName: "message_extraction",
+    schema: extractionOutputSchema,
     zodSchema: ExtractionSchema,
     maxOutputTokens: 32768,
     label: "classification",

@@ -1,17 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { GenerateContentResponseUsageMetadata } from "@google/genai";
+import type { TokenUsage } from "@/lib/ai/types";
 
-/** Tokens and timing of one model call, as reported by the API. */
-export interface UsageRecord {
+/** Tokens and timing of one model call (or transcription), as reported by the API. */
+export interface UsageRecord extends TokenUsage {
   operation: string;
+  provider: string;
   model: string;
-  inputTokens: number;
-  cachedTokens: number;
-  audioTokens: number;
-  outputTokens: number;
-  thinkingTokens: number;
-  /** Prompt tokens per modality (`TEXT`, `IMAGE`, `AUDIO`, `VIDEO`, `DOCUMENT`). */
-  inputByModality: Record<string, number>;
+  /** Audio length sent to a transcriber (billed per minute); null for model calls. */
+  audioSeconds: number | null;
   latencyMs: number;
   /** false when the call was billed but its answer was rejected. */
   ok: boolean;
@@ -30,31 +26,16 @@ export function withUsageSink<T>(sink: UsageSink, fn: () => Promise<T>): Promise
   return sinks.run(sink, fn);
 }
 
-/** Usage metadata → record (pure). */
+/** Builds the record of a call (pure). */
 export function usageRecord(
   operation: string,
-  model: string,
-  usage: GenerateContentResponseUsageMetadata | undefined,
+  { provider, model }: { provider: string; model: string },
+  usage: TokenUsage,
   latencyMs: number,
   ok: boolean,
+  audioSeconds: number | null = null,
 ): UsageRecord {
-  const inputByModality: Record<string, number> = {};
-  for (const detail of usage?.promptTokensDetails ?? []) {
-    if (detail.modality === undefined || detail.tokenCount === undefined) continue;
-    inputByModality[detail.modality] = (inputByModality[detail.modality] ?? 0) + detail.tokenCount;
-  }
-  return {
-    operation,
-    model,
-    inputTokens: usage?.promptTokenCount ?? 0,
-    cachedTokens: usage?.cachedContentTokenCount ?? 0,
-    audioTokens: inputByModality.AUDIO ?? 0,
-    outputTokens: usage?.candidatesTokenCount ?? 0,
-    thinkingTokens: usage?.thoughtsTokenCount ?? 0,
-    inputByModality,
-    latencyMs: Math.max(0, Math.round(latencyMs)),
-    ok,
-  };
+  return { operation, provider, model, ...usage, audioSeconds, latencyMs: Math.max(0, Math.round(latencyMs)), ok };
 }
 
 /**
@@ -64,14 +45,15 @@ export function usageRecord(
 export async function reportUsage(record: UsageRecord): Promise<void> {
   const cached = record.cachedTokens > 0 ? ` (${record.cachedTokens} cached)` : "";
   const audio = record.audioTokens > 0 ? `, audio ${record.audioTokens}` : "";
+  const seconds = record.audioSeconds === null ? "" : `, ${record.audioSeconds.toFixed(1)}s of audio`;
   console.info(
-    `[gemini] ${record.operation} (${record.model}): input ${record.inputTokens}${cached}${audio}, output ${record.outputTokens}, thinking ${record.thinkingTokens}, ${record.latencyMs}ms${record.ok ? "" : ", rejected"}`,
+    `[ai] ${record.operation} (${record.provider}:${record.model}): input ${record.inputTokens}${cached}${audio}, output ${record.outputTokens}, thinking ${record.thinkingTokens}${seconds}, ${record.latencyMs}ms${record.ok ? "" : ", rejected"}`,
   );
   const sink = sinks.getStore();
   if (sink === undefined) return;
   try {
     await sink(record);
   } catch (error) {
-    console.warn("[gemini] usage not stored", error);
+    console.warn("[ai] usage not stored", error);
   }
 }
