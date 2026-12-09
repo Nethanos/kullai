@@ -31,7 +31,7 @@ Rules:
 - On the dark `grafite` card, secondary text is `papel` at 70% opacity, hairlines `papel` at 15%.
 - Focus: `outline: 2px solid grafite; outline-offset: 2px` on every interactive element.
 
-**Contrast flags (kept from the source).** `trena` on `trena-claro` is 3.9:1 and `interdicao` on `interdicao-claro` is 4.4:1, both below AA at 12–14px; `trena` on `papel` is 4.45:1. They are always semibold in the app; if you touch them, darken `trena` toward `#8a5e05` rather than changing hue. `linha` (1.5:1) must never be the only cue for a control.
+**Contrast.** `trena` is `#8a5e05` (darkened from `#9a6a06`): 5.4:1 on `papel`, 4.7:1 on `trena-claro`, 4.5:1 on `concreto`. `interdicao` on `interdicao-claro` is 4.4:1, just below AA at 12–14px: keep it semibold. `linha` (1.5:1) must never be the only cue for a control.
 
 ## Typography
 

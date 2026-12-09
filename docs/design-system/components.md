@@ -14,6 +14,7 @@ How the design tokens are applied in code. Reuse the existing component before w
 | Event kind / media | `<TypeBadge type />`, `<MediaIcon type />` | `src/components/event-meta.tsx` |
 | Task in Gargalos | `<BottleneckItem task today />` | `src/components/bottleneck-item.tsx` |
 | Review card | `<TriageCard event context />` | `src/components/triage-card.tsx` |
+| Review queue (one item at a time; queue + card from `lg`) | `<TriageQueue events context />` | `src/components/triage-queue.tsx` |
 | Project navigation | `<BottomNav />` (< lg), `<SidebarLinks />` (≥ lg) | `src/components/bottom-nav.tsx` |
 | Auth screens | `<AuthShell>` + `<AuthForm>` | `src/components/auth/` |
 
@@ -52,6 +53,10 @@ In a pair, secondary left (`flex-1`), primary right (`flex-[1.6]`). Pending: rep
 
 **Floating menu**: `rounded-lg bg-papel p-1.5 shadow-[0_18px_40px_-16px_rgb(30_36_39/0.45)] ring-1 ring-linha motion-safe:animate-dropdown-in`.
 **Bottom sheet**: native `<dialog>` with `rounded-t-xl bg-papel shadow-[0_-8px_32px_rgb(30_36_39/0.18)] backdrop:bg-grafite/40 open:animate-sheet-up`.
+
+**Data table** (desktop only, `hidden lg:block`; the phone keeps the row list): wrapper `overflow-x-auto`, `<table className="w-full border-separate border-spacing-0 overflow-clip rounded-lg border border-linha bg-papel text-sm">`, header cells `border-b border-linha px-3 py-2.5 text-left text-xs font-semibold text-lapis`, body cells `border-b border-linha px-3 py-2.5` (none on the last row), the item name in `<th scope="row">`, figures `text-right tabular-nums`. One table per group, with the group title above it.
+
+**Chat bubble** (a WhatsApp message as it arrived): `rounded-lg rounded-tl-sm bg-concreto px-3.5 py-2.5 text-[15px] leading-snug whitespace-pre-line`, sender and time above it in `text-xs text-lapis`.
 
 **Disclosure**: `<details className="group">` with summary `flex cursor-pointer list-none items-center gap-1 text-sm text-lapis hover:text-grafite` and `ChevronDown` `group-open:rotate-180`.
 
