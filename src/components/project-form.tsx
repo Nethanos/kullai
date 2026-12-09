@@ -10,6 +10,9 @@ const INITIAL: ProjectActionState = { error: null };
 const inputClass =
   "mt-1.5 h-11 w-full rounded-md border border-linha bg-papel px-3 text-base focus:border-grafite focus:outline-none disabled:bg-concreto disabled:text-lapis";
 
+/** Same box with room for the `R$` prefix. */
+const moneyInputClass = inputClass.replace("mt-1.5 ", "").replace("px-3", "pr-3 pl-10");
+
 export interface ProjectFormValues {
   name: string;
   address: string | null;
@@ -67,16 +70,25 @@ export function ProjectForm({
         </div>
         <div>
           <label htmlFor="project-budget" className="block text-sm font-medium">
-            Orçamento previsto em R$ <span className="font-normal text-lapis">(opcional)</span>
+            Orçamento previsto <span className="font-normal text-lapis">(opcional)</span>
           </label>
-          <input
-            id="project-budget"
-            name="planned_budget"
-            inputMode="decimal"
-            defaultValue={values?.planned_budget != null ? formatDecimalInput(values.planned_budget) : ""}
-            placeholder="150000,00"
-            className={`${inputClass} tabular-nums`}
-          />
+          <div className="relative mt-1.5">
+            <span aria-hidden className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-base text-lapis">
+              R$
+            </span>
+            <input
+              id="project-budget"
+              name="planned_budget"
+              inputMode="decimal"
+              defaultValue={values?.planned_budget != null ? formatDecimalInput(values.planned_budget) : ""}
+              placeholder="150.000,00"
+              aria-describedby="project-budget-hint"
+              className={`${moneyInputClass} wide font-bold tabular-nums`}
+            />
+          </div>
+          <p id="project-budget-hint" className="mt-1.5 text-xs text-lapis">
+            Com o orçamento, o kullAi mostra o saldo e avisa quando os gastos passam do previsto.
+          </p>
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
@@ -124,7 +136,7 @@ export function ProjectForm({
         <button
           type="submit"
           disabled={pending}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-grafite font-semibold text-papel hover:bg-prumo disabled:opacity-60"
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-md bg-grafite font-semibold text-papel hover:bg-prumo disabled:opacity-60"
         >
           {pending ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : null}
           {submitLabel}
