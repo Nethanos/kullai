@@ -71,6 +71,14 @@ export function AuthShell({
         <p className="mt-2 text-lapis">{description}</p>
         {children}
         {footer ? <div className="mt-8 space-y-2 text-sm text-lapis">{footer}</div> : null}
+        <nav aria-label="Documentos legais" className="mt-10 flex gap-4 text-xs text-lapis">
+          <Link href="/termos" className="inline-flex min-h-11 items-center hover:text-grafite">
+            Termos de uso
+          </Link>
+          <Link href="/privacidade" className="inline-flex min-h-11 items-center hover:text-grafite">
+            Política de privacidade
+          </Link>
+        </nav>
       </div>
     </div>
   );
