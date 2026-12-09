@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   description: "Como o kullAi trata os dados da sua conta, das suas obras e das mensagens dos grupos vinculados.",
 };
 
-const { name, cnpj, privacyEmail, dpo } = LEGAL_ENTITY;
+const { name, cnpj, privacyEmail } = LEGAL_ENTITY;
 const mailto = `mailto:${privacyEmail}`;
 
 const SECTIONS: readonly LegalSection[] = [
@@ -26,7 +26,8 @@ const SECTIONS: readonly LegalSection[] = [
           dele, como operador.
         </p>
         <p>
-          Encarregado de dados: {dpo}, pelo email <LegalLink href={mailto}>{privacyEmail}</LegalLink>.
+          Canal do encarregado de dados, para qualquer assunto sobre seus dados pessoais:{" "}
+          <LegalLink href={mailto}>{privacyEmail}</LegalLink>.
         </p>
       </>
     ),
