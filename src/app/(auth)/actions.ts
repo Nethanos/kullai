@@ -95,6 +95,22 @@ export async function signUpAction(_prev: AuthFormState, form: FormData): Promis
   };
 }
 
+/**
+ * Starts the Google OAuth flow (PKCE: the code verifier is stored in a cookie here).
+ * Google returns to Supabase, which redirects to /auth/confirm with `?code=`.
+ * Works for both sign-in and sign-up: the first Google login creates the account.
+ */
+export async function googleSignInAction(form: FormData): Promise<void> {
+  const next = safeNextPath(field(form, "next"), "/");
+  const db = await getUserDb();
+  const { data, error } = await db.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: confirmUrl(next) },
+  });
+  if (error || !data.url) redirect("/login?erro=google");
+  redirect(data.url);
+}
+
 export async function forgotPasswordAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
   const email = EmailSchema.safeParse(field(form, "email"));
   if (!email.success) return { error: "Informe um email válido.", info: null };

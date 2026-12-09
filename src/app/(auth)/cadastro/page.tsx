@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AuthForm } from "@/components/auth/auth-form";
 import { AuthShell } from "@/components/auth/auth-shell";
+import { GoogleSignIn } from "@/components/auth/google-sign-in";
 import { safeNextPath } from "@/lib/redirect";
 import { signUpAction } from "../actions";
 
@@ -31,16 +32,20 @@ export default function SignUpPage({ searchParams }: PageProps<"/cadastro">) {
 
 async function SignUpFormContent({ searchParams }: Pick<PageProps<"/cadastro">, "searchParams">) {
   const params = await searchParams;
+  const next = safeNextPath(params.next, "/obras");
   return (
-    <AuthForm
-      action={signUpAction}
-      next={safeNextPath(params.next, "/obras")}
-      submitLabel="Criar conta"
-      fields={[
-        { name: "name", label: "Seu nome", type: "text", autoComplete: "name" },
-        { name: "email", label: "Email", type: "email", autoComplete: "email" },
-        { name: "password", label: "Senha (mín. 8 caracteres)", type: "password", autoComplete: "new-password", minLength: 8 },
-      ]}
-    />
+    <>
+      <GoogleSignIn next={next} label="Criar conta com Google" />
+      <AuthForm
+        action={signUpAction}
+        next={next}
+        submitLabel="Criar conta"
+        fields={[
+          { name: "name", label: "Seu nome", type: "text", autoComplete: "name" },
+          { name: "email", label: "Email", type: "email", autoComplete: "email" },
+          { name: "password", label: "Senha (mín. 8 caracteres)", type: "password", autoComplete: "new-password", minLength: 8 },
+        ]}
+      />
+    </>
   );
 }

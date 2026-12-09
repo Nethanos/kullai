@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { AuthForm } from "@/components/auth/auth-form";
 import { AuthShell } from "@/components/auth/auth-shell";
+import { GoogleSignIn } from "@/components/auth/google-sign-in";
 import { safeNextPath } from "@/lib/redirect";
 import { loginAction } from "../actions";
 
@@ -10,6 +11,7 @@ export const metadata: Metadata = { title: "Entrar" };
 
 const ERRORS: Record<string, string> = {
   link: "O link expirou ou já foi usado. Entre com sua senha ou peça um novo link.",
+  google: "Não foi possível entrar com o Google. Tente de novo ou use email e senha.",
 };
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
@@ -52,6 +54,7 @@ async function LoginContent({ searchParams }: Pick<PageProps<"/login">, "searchP
           {error}
         </p>
       ) : null}
+      <GoogleSignIn next={next} />
       <AuthForm
         action={loginAction}
         next={next}
