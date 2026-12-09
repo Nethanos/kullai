@@ -21,12 +21,14 @@ function parseSaved(raw: string | undefined) {
  * and creates the Supabase session with it. Redirects are built on SITE_URL (see /auth/confirm).
  */
 export async function GET(request: NextRequest) {
-  const origin = getAppEnv().SITE_URL;
-  const failure = NextResponse.redirect(new URL("/login?erro=google", origin));
-
+  // Read the request (cookies) before the env: that makes the route dynamic, so the build
+  // does not try to prerender it (SITE_URL only exists at runtime).
   const cookieStore = await cookies();
   const saved = parseSaved(cookieStore.get(GOOGLE_OAUTH_COOKIE)?.value);
   cookieStore.delete(GOOGLE_OAUTH_COOKIE);
+
+  const origin = getAppEnv().SITE_URL;
+  const failure = NextResponse.redirect(new URL("/login?erro=google", origin));
 
   const google = getGoogleEnv();
   const { searchParams } = request.nextUrl;
