@@ -180,7 +180,7 @@ Quem paga é o dono de cada obra; convidados não pagam. A regra fica no banco (
 2. **Produtos, preços e portal**: com `STRIPE_SECRET_KEY` no `.env.local`, rode `npm run stripe:setup`. Ele cria os preços com as lookup keys `kullai_uma_obra_mensal` e `kullai_profissional_mensal`, configura o portal do cliente (troca de plano, forma de pagamento, faturas, cancelamento no fim do ciclo) e imprime `STRIPE_PORTAL_CONFIGURATION_ID`. Rode uma vez no sandbox e outra com a chave live.
 3. **Webhook**:
    - Produção: `npm run stripe:setup -- --webhook https://<app>/api/webhook/stripe` cria o endpoint e imprime `STRIPE_WEBHOOK_SECRET`.
-   - Local: `stripe listen --forward-to localhost:3000/api/webhook/stripe` e use o `whsec_` que ele mostra.
+   - Local: `stripe listen --forward-to localhost:3000/api/webhook/stripe --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,customer.subscription.paused,customer.subscription.resumed,invoice.paid,invoice.payment_failed` e use o `whsec_` que ele mostra.
 4. **E-mails do Stripe**: em Settings → Billing → Subscriptions and emails, ligue os e-mails de pagamento com falha e de cartão vencendo, e o envio de recibos.
 
 ### Testar no sandbox
