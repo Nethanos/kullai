@@ -73,14 +73,22 @@ function useIsActive(projectId: string) {
 }
 
 const sideItemClass = "flex items-center gap-3 rounded-md px-3 py-2 text-[15px] font-medium transition-colors";
-const sideItemState = (current: boolean) =>
-  current ? "bg-papel text-grafite ring-1 ring-linha" : "text-lapis hover:bg-papel/70 hover:text-grafite";
+/** Current page: solid grafite, the same ink as the bottom bar's indicator, so it never reads as a hover. */
+const sideItemState = (current: boolean, onCard = false) =>
+  current
+    ? "bg-grafite text-papel"
+    : onCard
+      ? "text-lapis hover:bg-concreto hover:text-grafite"
+      : "text-lapis hover:bg-papel hover:text-grafite";
 
 /** `/obras/<uuid>/...` → `<uuid>`; `/obras` and `/obras/nova` → null. */
 const PROJECT_PATH = /^\/obras\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i;
 
-/** Desktop sidebar links: the project list, plus the sections when a project is open. */
-export function SidebarLinks() {
+/**
+ * Desktop sidebar links: the project list, plus the open project's sections grouped under
+ * its name. `projectNames` maps project id → name (unknown ids fall back to "Obra").
+ */
+export function SidebarLinks({ projectNames = {} }: { projectNames?: Record<string, string> }) {
   const pathname = usePathname();
   const projectId = PROJECT_PATH.exec(pathname)?.[1] ?? null;
   const onList = pathname === "/obras";
@@ -94,25 +102,31 @@ export function SidebarLinks() {
         <LayoutGrid className="size-[18px] shrink-0" strokeWidth={onList ? 2.4 : 1.8} aria-hidden />
         Todas as obras
       </Link>
-      {projectId ? <SideNav projectId={projectId} /> : null}
+      {projectId ? <SideNav projectId={projectId} name={projectNames[projectId] ?? "Obra"} /> : null}
     </>
   );
 }
 
 /** Sections of the open project in the desktop sidebar. Below `lg` the `BottomNav` takes over. */
-function SideNav({ projectId }: { projectId: string }) {
+function SideNav({ projectId, name }: { projectId: string; name: string }) {
   const isActive = useIsActive(projectId);
   return (
-    <nav aria-label="Seções da obra">
+    <nav aria-label={`Seções da obra ${name}`} className="rounded-lg border border-linha bg-papel p-1.5">
+      <p className="px-3 pt-1.5 pb-2">
+        <span className="block text-xs text-lapis">Obra aberta</span>
+        <span className="wide block truncate text-[15px] font-bold tracking-tight text-grafite" title={name}>
+          {name}
+        </span>
+      </p>
       <ul className="space-y-0.5">
         {SIDE.map(({ segment, label, icon: Icon }) => {
           const current = isActive(segment);
           return (
-            <li key={label} className={segment === "/configuracoes" ? "mt-3 border-t border-linha pt-3" : undefined}>
+            <li key={label} className={segment === "/configuracoes" ? "mt-1.5 border-t border-linha pt-1.5" : undefined}>
               <Link
                 href={`/obras/${projectId}${segment}`}
                 aria-current={current ? "page" : undefined}
-                className={`${sideItemClass} ${sideItemState(current)}`}
+                className={`${sideItemClass} ${sideItemState(current, true)}`}
               >
                 <Icon className="size-[18px] shrink-0" strokeWidth={current ? 2.4 : 1.8} aria-hidden />
                 {label}
