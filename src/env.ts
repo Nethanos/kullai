@@ -68,12 +68,26 @@ const evolutionSchema = z.object({
     .transform((value) => value === "true"),
 });
 
+const stripeSchema = z.object({
+  /** Secret key (sk_test_… in development, sk_live_… in production) or a restricted key (rk_…). */
+  STRIPE_SECRET_KEY: z.string().trim().regex(/^(sk|rk)_(test|live)_/, "STRIPE_SECRET_KEY must start with sk_ or rk_"),
+  /** Signing secret of the webhook endpoint (whsec_…), from the Dashboard or `stripe listen`. */
+  STRIPE_WEBHOOK_SECRET: z.string().trim().startsWith("whsec_", "STRIPE_WEBHOOK_SECRET must start with whsec_"),
+  /** Customer portal configuration created by `npm run stripe:setup`. Empty → the account default. */
+  STRIPE_PORTAL_CONFIGURATION_ID: z
+    .string()
+    .trim()
+    .optional()
+    .transform((id) => id || undefined),
+});
+
 export type SupabaseEnv = z.infer<typeof supabaseSchema>;
 export type SupabaseServiceEnv = z.infer<typeof supabaseServiceSchema>;
 export type AppEnv = z.infer<typeof appSchema>;
 export type GoogleEnv = z.infer<typeof googleSchema>;
 export type GeminiEnv = z.infer<typeof geminiSchema>;
 export type EvolutionEnv = z.infer<typeof evolutionSchema>;
+export type StripeEnv = z.infer<typeof stripeSchema>;
 
 function parseEnv<T extends z.ZodType>(schema: T, scope: string): z.infer<T> {
   const result = schema.safeParse(process.env);
@@ -111,3 +125,6 @@ export const getGeminiEnv = memo(() => parseEnv(geminiSchema, "gemini"));
 
 /** Evolution API + webhook secret: needed only by the WhatsApp webhook. */
 export const getEvolutionEnv = memo(() => parseEnv(evolutionSchema, "evolution"));
+
+/** Stripe: subscriptions (Assinatura page and the Stripe webhook). */
+export const getStripeEnv = memo(() => parseEnv(stripeSchema, "stripe"));

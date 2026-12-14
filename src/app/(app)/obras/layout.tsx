@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { AppMark } from "@/components/app-mark";
-import { SidebarLinks } from "@/components/bottom-nav";
+import { SidebarAccountLink, SidebarLinks } from "@/components/bottom-nav";
 import { LogoutButton } from "@/components/page-header";
 import { getMyProjects } from "@/lib/projects/context";
 
@@ -22,7 +22,10 @@ export default function ProjectsShellLayout({ children }: LayoutProps<"/obras">)
         <Suspense fallback={<div className="mt-6" />}>
           <SidebarNav />
         </Suspense>
-        <div className="mt-auto border-t border-linha pt-3">
+        <div className="mt-auto space-y-0.5 border-t border-linha pt-3">
+          <Suspense fallback={null}>
+            <SidebarAccountLink />
+          </Suspense>
           <LogoutButton labeled />
         </div>
       </aside>

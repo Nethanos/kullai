@@ -57,6 +57,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"billing_accounts": {
+                  Row: {
+                    "cancel_at": string | null,"current_period_end": string | null,"current_period_start": string | null,"plan": string | null,"stripe_customer_id": string | null,"stripe_subscription_id": string | null,"subscription_status": string | null,"trial_ends_at": string,"trial_started_at": string,"updated_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cancel_at"?: string | null,"current_period_end"?: string | null,"current_period_start"?: string | null,"plan"?: string | null,"stripe_customer_id"?: string | null,"stripe_subscription_id"?: string | null,"subscription_status"?: string | null,"trial_ends_at"?: string,"trial_started_at"?: string,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "cancel_at"?: string | null,"current_period_end"?: string | null,"current_period_start"?: string | null,"plan"?: string | null,"stripe_customer_id"?: string | null,"stripe_subscription_id"?: string | null,"subscription_status"?: string | null,"trial_ends_at"?: string,"trial_started_at"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "billing_accounts_user_id_fkey"
+      columns: ["user_id"]
+      isOneToOne: true
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"documents": {
                   Row: {
                     "created_at": string,"file_name": string | null,"id": string,"media_type": string,"mime_type": string,"project_id": string,"sender": string,"size_bytes": number,"storage_path": string,"whatsapp_message_id": string
@@ -223,14 +243,14 @@ isOneToOne: false
                   ]
                 },"projects": {
                   Row: {
-                    "address": string | null,"auto_approve_types": (string)[],"created_at": string,"created_by": string | null,"expected_end_date": string | null,"id": string,"link_code": string | null,"name": string,"planned_budget": number | null,"start_date": string | null,"status": string,"whatsapp_group_jid": string | null
+                    "address": string | null,"archived_at": string | null,"auto_approve_types": (string)[],"created_at": string,"created_by": string | null,"expected_end_date": string | null,"id": string,"link_code": string | null,"name": string,"planned_budget": number | null,"start_date": string | null,"status": string,"whatsapp_group_jid": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"auto_approve_types"?: (string)[],"created_at"?: string,"created_by"?: string | null,"expected_end_date"?: string | null,"id"?: string,"link_code"?: string | null,"name": string,"planned_budget"?: number | null,"start_date"?: string | null,"status"?: string,"whatsapp_group_jid"?: string | null
+                    "address"?: string | null,"archived_at"?: string | null,"auto_approve_types"?: (string)[],"created_at"?: string,"created_by"?: string | null,"expected_end_date"?: string | null,"id"?: string,"link_code"?: string | null,"name": string,"planned_budget"?: number | null,"start_date"?: string | null,"status"?: string,"whatsapp_group_jid"?: string | null
                   }
                   Update: {
-                    "address"?: string | null,"auto_approve_types"?: (string)[],"created_at"?: string,"created_by"?: string | null,"expected_end_date"?: string | null,"id"?: string,"link_code"?: string | null,"name"?: string,"planned_budget"?: number | null,"start_date"?: string | null,"status"?: string,"whatsapp_group_jid"?: string | null
+                    "address"?: string | null,"archived_at"?: string | null,"auto_approve_types"?: (string)[],"created_at"?: string,"created_by"?: string | null,"expected_end_date"?: string | null,"id"?: string,"link_code"?: string | null,"name"?: string,"planned_budget"?: number | null,"start_date"?: string | null,"status"?: string,"whatsapp_group_jid"?: string | null
                   }
                   Relationships: [
                     {
@@ -270,6 +290,9 @@ isOneToOne: false
 "approve_expense":
 { Args: { "p_data": Json,"p_event": string,"p_material_ids": (string)[] }; Returns: undefined
                            },
+"billing_overview":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
 "expense_event_project":
 { Args: { "p_event": string }; Returns: string
                            },
@@ -287,6 +310,9 @@ isOneToOne: false
                            },
 "new_link_code":
 { Args: Record<PropertyKey, never>; Returns: string
+                           },
+"project_access":
+{ Args: { "p_project": string }; Returns: Json
                            },
 "regenerate_link_code":
 { Args: { "p_project": string }; Returns: string

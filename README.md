@@ -48,9 +48,11 @@ Depois de alterar migrações: `npx supabase db reset` e `npm run db:types`.
 | `npm run lint` | ESLint, incluindo as regras "zero `any`" e "zero `as`" |
 | `npm test` | Testes unitários: contrato da IA, planilhas, Word, diff da lista, webhook, documentos. Não chama o Gemini |
 | `npm run test:live` | Mesmos testes + casos com o Gemini real (~7 chamadas pagas; exige `GEMINI_API_KEY`). Rode só ao mexer em prompt, schema ou modelo |
+| `npm run test:billing` | Regras de cobrança da migração 008 (teste grátis, limite de obras no ciclo, só leitura, RLS da conta) num Postgres em memória (PGlite). Não precisa de Docker |
+| `npm run stripe:setup` | Cria ou atualiza no Stripe os produtos, preços e o portal do cliente; com `-- --webhook <url>` cria o endpoint do webhook. Lê `STRIPE_SECRET_KEY` do `.env.local` |
 | `npm run test:rls` | Isolamento entre clientes no banco local (RLS, privilégios, convites, código de vínculo, bucket de documentos). Roda em transação com `ROLLBACK` |
 | `npm run ai:costs` | Relatório de custo e qualidade da IA: custo por obra, por operação e mídia (média, p50, p95), tokens por modelo e quanto a Triagem corrige. Variáveis `-- -v days=30 -v usd_brl=5.69`; `DATABASE_URL` aponta para outro banco (só leitura) |
-| `npm run check` | Lint + tipos + testes unitários (o mesmo que o CI roda antes do build) |
+| `npm run check` | Lint + tipos + testes unitários + regras de cobrança (o mesmo que o CI roda antes do build) |
 | `npm run seed:local` | Conta e obras de demonstração (recusa rodar fora do localhost) |
 | `npm run db:types` | Regenera `src/lib/db/database.types.ts` a partir do banco local |
 
@@ -139,6 +141,7 @@ curl -F "obraId=$OBRA" -F 'text=Falta o rejunte do banheiro' -F 'messageId=teste
 - `/obras/[projectId]/financeiro` Totais (geral, material, mão de obra), consumo do orçamento e gastos aprovados por dia.
 - `/obras/[projectId]/documentos` Notas, comprovantes e documentos da obra, com o que cada um gerou (gasto, pendência, lista). Filtro notas e comprovantes / outros. Triagem e Financeiro têm link para o arquivo.
 - `/obras/[projectId]/configuracoes` Dados da obra, vínculo do grupo, aprovação automática por tipo, pessoas com acesso e convites, arquivar/reativar.
+- `/obras/assinatura` Teste grátis, plano, obras usadas no ciclo, assinar (Stripe Checkout) e gerenciar (portal do Stripe).
 - O seletor no topo troca de obra; `/` abre a última obra visitada.
 
 ## Segurança
@@ -147,6 +150,7 @@ curl -F "obraId=$OBRA" -F 'text=Falta o rejunte do banheiro' -F 'messageId=teste
 - Toda leitura e escrita da interface passa pela sessão do usuário e pelas policies de RLS (`npm run test:rls` cobre os casos de isolamento).
 - Tokens de convite são guardados só como SHA-256; o link aparece uma vez para o dono.
 - Webhook autenticado por segredo comparado em tempo constante.
+- Webhook do Stripe validado pela assinatura (`STRIPE_WEBHOOK_SECRET`); só ele (service role) escreve as colunas de assinatura em `billing_accounts`, sempre a partir de uma leitura nova do Stripe.
 
 ## Deploy (Vercel + Supabase)
 
@@ -154,3 +158,34 @@ curl -F "obraId=$OBRA" -F 'text=Falta o rejunte do banheiro' -F 'messageId=teste
 2. Em Authentication → URL Configuration: Site URL = URL do deploy; adicione `https://<seu-deploy>/**` em Redirect URLs.
 3. **SMTP**: o envio de emails padrão do Supabase Free é limitado a poucos emails por hora. Antes de abrir o cadastro, configure um SMTP próprio (ex.: Resend, plano gratuito) em Authentication → SMTP Settings.
 4. Na Vercel, importe o repositório e configure as variáveis do `.env.example` (`SITE_URL` = URL do deploy). As rotas de ingestão declaram `maxDuration = 60`.
+5. Configure as assinaturas no Stripe (seção abaixo) e preencha as variáveis `STRIPE_*`.
+
+## Assinaturas (Stripe)
+
+Quem paga é o dono de cada obra; convidados não pagam. A regra fica no banco (`supabase/migrations/008_billing.sql`) e o Stripe é a fonte da verdade da assinatura.
+
+| | Uma obra | Profissional |
+| --- | --- | --- |
+| Preço | R$ 49,00/mês | R$ 149,00/mês |
+| Obras ativas no ciclo | 1 | 5 |
+
+- **Teste grátis**: 14 dias a partir do cadastro, sem cartão, até 5 obras. Fica só no app: nada é criado no Stripe até a pessoa assinar. Quem assina durante o teste mantém os dias restantes (a primeira cobrança é no fim do teste).
+- **Obras no ciclo**: conta toda obra que ficou ativa em algum dia do ciclo. Arquivar não libera vaga até o próximo ciclo; reativar uma obra arquivada no mesmo ciclo não gasta vaga nova. Um gatilho no banco barra criar ou reativar acima do limite.
+- **Só leitura**: sem teste e sem assinatura em dia (`past_due`, `unpaid`, cancelada) ou com mais obras ativas que o plano, as obras ficam só para leitura: as ações de servidor recusam edições e a ingestão ignora as mensagens do grupo antes de chamar a IA. Arquivar obras, ver a assinatura e pagar continuam liberados.
+- **Pagamento**: cartão e Pix Automático. No Pix, o cliente autoriza no banco débitos de até R$ 149,00 por mês (o preço do Profissional), para trocar de plano sem nova autorização; o banco avisa 3 dias antes de cada débito. Como o Pix só cobra uma vez por ciclo, a troca de plano não gera cobrança proporcional: o upgrade vale na hora e o novo preço entra na próxima fatura; o downgrade vale no fim do ciclo pago.
+
+### Configurar
+
+1. **Conta**: no Dashboard do Stripe, em Settings → Payment methods, ative **Cartão** e **Pix**, e o Pix Automático se a conta mostrar a opção (a documentação do Stripe não é clara sobre contas brasileiras; confirme no sandbox). Deixe Boleto desligado.
+2. **Produtos, preços e portal**: com `STRIPE_SECRET_KEY` no `.env.local`, rode `npm run stripe:setup`. Ele cria os preços com as lookup keys `kullai_uma_obra_mensal` e `kullai_profissional_mensal`, configura o portal do cliente (troca de plano, forma de pagamento, faturas, cancelamento no fim do ciclo) e imprime `STRIPE_PORTAL_CONFIGURATION_ID`. Rode uma vez no sandbox e outra com a chave live.
+3. **Webhook**:
+   - Produção: `npm run stripe:setup -- --webhook https://<app>/api/webhook/stripe` cria o endpoint e imprime `STRIPE_WEBHOOK_SECRET`.
+   - Local: `stripe listen --forward-to localhost:3000/api/webhook/stripe` e use o `whsec_` que ele mostra.
+4. **E-mails do Stripe**: em Settings → Billing → Subscriptions and emails, ligue os e-mails de pagamento com falha e de cartão vencendo, e o envio de recibos.
+
+### Testar no sandbox
+
+- Cartão aprovado `4242 4242 4242 4242`; recusado `4000 0000 0000 0341` (salva, mas falha na cobrança).
+- Pix: CPF `000.000.000-00` e **Simulate scan** na página de teste. E-mails como `succeed_immediately@test.com` ou `expire_immediately@test.com` simulam aprovação ou expiração.
+- Para ver a renovação e a falha de pagamento sem esperar um mês, use os relógios de teste (Test clocks) do Stripe.
+

@@ -21,6 +21,7 @@ import { autoApprove } from "@/lib/ingestion/auto-approval";
 import { importSpreadsheet } from "@/lib/materials/import";
 import { SpreadsheetError } from "@/lib/materials/spreadsheet";
 import { getProjectContext } from "@/lib/projects/context";
+import { projectWriteError } from "@/lib/billing/access";
 import { requireUser } from "@/lib/supabase/server";
 
 export type ImportState = { error: string | null };
@@ -93,7 +94,9 @@ export async function importFileAction(_prev: ImportState, form: FormData): Prom
   await requireUser();
   const projectId = IdSchema.safeParse(form.get("projectId"));
   if (!projectId.success) return { error: "Obra inválida." };
-  await getProjectContext(projectId.data);
+  const { db } = await getProjectContext(projectId.data);
+  const blocked = await projectWriteError(db, projectId.data);
+  if (blocked) return { error: blocked };
 
   const entry = form.get("file");
   const file = entry instanceof File && entry.size > 0 ? entry : null;
@@ -154,7 +157,9 @@ export async function importLinkAction(_prev: ImportState, form: FormData): Prom
   await requireUser();
   const projectId = IdSchema.safeParse(form.get("projectId"));
   if (!projectId.success) return { error: "Obra inválida." };
-  await getProjectContext(projectId.data);
+  const { db } = await getProjectContext(projectId.data);
+  const blocked = await projectWriteError(db, projectId.data);
+  if (blocked) return { error: blocked };
 
   const link = form.get("link");
   const sheetsId = extractGoogleSheetsId(typeof link === "string" ? link : null);
@@ -194,6 +199,8 @@ export async function togglePurchasedAction(projectId: string, id: string, purch
   const { db } = await requireUser();
   const ids = z.object({ projectId: IdSchema, id: IdSchema }).safeParse({ projectId, id });
   if (!ids.success) return { error: "Item inválido." };
+  const blocked = await projectWriteError(db, ids.data.projectId);
+  if (blocked) return { error: blocked };
   const updated = await setMaterialPurchased(db, ids.data.projectId, ids.data.id, purchased);
   revalidatePath(`/obras/${ids.data.projectId}/materiais`);
   return { error: updated ? null : "Item não encontrado." };

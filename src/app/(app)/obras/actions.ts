@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getAppEnv } from "@/env";
+import { planLimitMessage, projectWriteError } from "@/lib/billing/access";
 import {
   ProjectInputSchema,
   acceptInvite,
@@ -65,7 +66,14 @@ export async function createProjectAction(_prev: ProjectActionState, form: FormD
   const parsed = parseProjectForm(form);
   if (!parsed.ok) return { error: parsed.error };
 
-  const projectId = await createProject(db, parsed.input);
+  let projectId: string;
+  try {
+    projectId = await createProject(db, parsed.input);
+  } catch (error) {
+    const message = planLimitMessage(error);
+    if (message) return { error: message };
+    throw error;
+  }
   revalidatePath("/obras");
   redirect(`/obras/${projectId}/configuracoes`);
 }
@@ -76,6 +84,8 @@ export async function updateProjectAction(_prev: ProjectActionState, form: FormD
   if (!projectId.success) return { error: "Obra inválida." };
   const parsed = parseProjectForm(form);
   if (!parsed.ok) return { error: parsed.error };
+  const blocked = await projectWriteError(db, projectId.data);
+  if (blocked) return { error: blocked };
 
   const updated = await updateProject(db, projectId.data, parsed.input);
   revalidateProject(projectId.data);
@@ -88,6 +98,8 @@ export async function saveAutoApprovalAction(_prev: ProjectActionState, form: Fo
   if (!projectId.success) return { error: "Obra inválida." };
   const types = z.array(z.enum(EVENT_TYPES)).safeParse(form.getAll("types"));
   if (!types.success) return { error: "Opção inválida. Atualize a página e tente de novo." };
+  const blocked = await projectWriteError(db, projectId.data);
+  if (blocked) return { error: blocked };
 
   const updated = await setAutoApproveTypes(db, projectId.data, types.data);
   revalidateProject(projectId.data);
@@ -98,7 +110,16 @@ export async function changeProjectStatusAction(projectId: string, status: "acti
   const { db } = await requireUser();
   const id = IdSchema.safeParse(projectId);
   if (!id.success) return { error: "Obra inválida." };
-  const updated = await setProjectStatus(db, id.data, status);
+  // Archiving is always allowed (it is how an owner gets back under the plan limit);
+  // reactivating needs a free slot, checked by the database.
+  let updated: boolean;
+  try {
+    updated = await setProjectStatus(db, id.data, status);
+  } catch (error) {
+    const message = planLimitMessage(error);
+    if (message) return { error: message };
+    throw error;
+  }
   revalidateProject(id.data);
   return updated ? { error: null, ok: true } : { error: NOT_ALLOWED };
 }
@@ -107,6 +128,8 @@ export async function regenerateLinkCodeAction(projectId: string): Promise<Proje
   const { db } = await requireUser();
   const id = IdSchema.safeParse(projectId);
   if (!id.success) return { error: "Obra inválida." };
+  const blocked = await projectWriteError(db, id.data);
+  if (blocked) return { error: blocked };
   try {
     await regenerateLinkCode(db, id.data);
   } catch {
@@ -120,6 +143,8 @@ export async function createInviteAction(_prev: InviteActionState, form: FormDat
   const { db } = await requireUser();
   const projectId = IdSchema.safeParse(form.get("projectId"));
   if (!projectId.success) return { error: "Obra inválida.", link: null };
+  const blocked = await projectWriteError(db, projectId.data);
+  if (blocked) return { error: blocked, link: null };
   try {
     const token = await createInvite(db, projectId.data);
     revalidateProject(projectId.data);
