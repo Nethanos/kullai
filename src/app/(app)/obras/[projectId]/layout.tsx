@@ -42,7 +42,7 @@ async function ProjectHeader({ params }: { params: Params }) {
   const options = projects.map((p) => ({ id: p.id, name: p.name, address: p.address, archived: p.status === "archived" }));
 
   return (
-    <header className="px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 lg:pt-8">
+    <header className="px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-3 lg:pt-8 lg:pb-0">
       {/* On desktop these shortcuts live in the sidebar. */}
       <div className="-mx-2 flex items-center gap-1 lg:hidden">
         <Link
@@ -63,11 +63,12 @@ async function ProjectHeader({ params }: { params: Params }) {
         <LogoutButton />
       </div>
 
-      <div className="mt-2 lg:mt-0">
+      {/* On desktop the project (name, address, picker) is the card at the top of the sidebar. */}
+      <div className="mt-2 lg:hidden">
         <ProjectSwitcher projects={options} currentId={project.id} />
       </div>
 
-      <div className="mt-1 flex gap-x-4 text-sm text-lapis">
+      <div className="mt-1 flex gap-x-4 text-sm text-lapis lg:hidden">
         {project.address ? <span className="min-w-0 truncate">{project.address}</span> : null}
         {project.expected_end_date ? (
           <span className="shrink-0">Entrega {formatShortDate(project.expected_end_date)}</span>
@@ -75,14 +76,14 @@ async function ProjectHeader({ params }: { params: Params }) {
       </div>
 
       {project.status === "archived" ? (
-        <p className="mt-3 flex items-center gap-2 rounded-md bg-concreto px-3 py-2 text-sm text-grafite ring-1 ring-linha lg:w-fit">
+        <p className="mt-3 flex items-center gap-2 rounded-md bg-concreto px-3 py-2 text-sm text-grafite ring-1 ring-linha lg:mt-0 lg:mb-2 lg:w-fit">
           <Archive className="size-4 shrink-0" aria-hidden />
           Obra arquivada: mensagens do grupo não são mais registradas.
         </p>
       ) : project.whatsapp_group_jid === null ? (
         <Link
           href={`/obras/${project.id}/configuracoes#whatsapp`}
-          className="mt-3 flex items-center gap-2 rounded-md bg-trena-claro px-3 py-2 text-sm font-medium text-trena lg:w-fit"
+          className="mt-3 flex items-center gap-2 rounded-md bg-trena-claro px-3 py-2 text-sm font-medium text-trena lg:mt-0 lg:mb-2 lg:w-fit"
         >
           <MessageCircleWarning className="size-4 shrink-0" aria-hidden />
           Grupo do WhatsApp ainda não vinculado. Vincular agora
