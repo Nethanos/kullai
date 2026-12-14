@@ -54,7 +54,7 @@ One family: **Archivo** (Google Fonts, variable `wdth` axis), loaded by `next/fo
 
 ## Motion
 
-Two animations, both ease-out: `sheet-up` 180ms (bottom sheet from 100% Y) and `dropdown-in` 140ms (fade + 4px rise + scale .98). Everything collapses under `prefers-reduced-motion`.
+Two entrance animations, both ease-out: `sheet-up` 180ms (bottom sheet from 100% Y) and `dropdown-in` 140ms (fade + 4px rise + scale .98). One loop: `skeleton` 3.2s ease-in-out, opacity 1 → .6 → 1, for loading placeholders only (never Tailwind's `animate-pulse`). Everything collapses under `prefers-reduced-motion`.
 
 ## Iconography
 
