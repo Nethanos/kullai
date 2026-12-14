@@ -34,6 +34,14 @@
       transform: translateY(-4px) scale(0.98);
     }
   }
+
+  /* Loading placeholders: a slow, shallow breath instead of Tailwind's 2s pulse to 50%. */
+  --animate-skeleton: skeleton 3.2s ease-in-out infinite;
+  @keyframes skeleton {
+    50% {
+      opacity: 0.6;
+    }
+  }
 }
 
 /* Archivo at expanded width: headings and amounts, like a hoarding sign. */
@@ -72,6 +80,8 @@ body {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    /* Without this, infinite loops (pulse, spin) replay every 0.01ms and strobe. */
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
