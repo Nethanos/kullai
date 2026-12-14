@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { AppMark } from "@/components/app-mark";
 import { SidebarLinks } from "@/components/bottom-nav";
 import { LogoutButton } from "@/components/page-header";
+import { getMyProjects } from "@/lib/projects/context";
 
 /**
  * Desktop shell for every `/obras` screen: a fixed sidebar from `lg` (project list, the
@@ -19,7 +20,7 @@ export default function ProjectsShellLayout({ children }: LayoutProps<"/obras">)
         </Link>
         {/* The links read the URL (`usePathname`): outside Suspense they would make every page dynamic. */}
         <Suspense fallback={<div className="mt-6" />}>
-          <SidebarLinks />
+          <SidebarNav />
         </Suspense>
         <div className="mt-auto border-t border-linha pt-3">
           <LogoutButton labeled />
@@ -28,4 +29,10 @@ export default function ProjectsShellLayout({ children }: LayoutProps<"/obras">)
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
+}
+
+/** Loads the project names so the open project's sections can sit under its name. */
+async function SidebarNav() {
+  const projects = await getMyProjects();
+  return <SidebarLinks projectNames={Object.fromEntries(projects.map((p) => [p.id, p.name]))} />;
 }
