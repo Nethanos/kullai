@@ -31,8 +31,12 @@ export default function ProjectsShellLayout({ children }: LayoutProps<"/obras">)
   );
 }
 
-/** Loads the project names so the open project's sections can sit under its name. */
+/** Loads the projects for the picker at the top of the sidebar. */
 async function SidebarNav() {
   const projects = await getMyProjects();
-  return <SidebarLinks projectNames={Object.fromEntries(projects.map((p) => [p.id, p.name]))} />;
+  return (
+    <SidebarLinks
+      projects={projects.map((p) => ({ id: p.id, name: p.name, address: p.address, archived: p.status === "archived" }))}
+    />
+  );
 }
