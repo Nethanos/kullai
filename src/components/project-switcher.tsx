@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
-import { Check, ChevronDown, LayoutList, Plus } from "lucide-react";
+import { Check, ChevronDown, ChevronsUpDown, LayoutList, Plus } from "lucide-react";
 
 export interface ProjectOption {
   id: string;
@@ -11,11 +11,27 @@ export interface ProjectOption {
   archived: boolean;
 }
 
+/** Up to two initials for the project tile ("Condominio Rio Juruá" → "CR"). */
+function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter((word) => /\p{L}|\d/u.test(word[0] ?? ""));
+  return (words.slice(0, 2).map((word) => word[0]).join("") || "?").toUpperCase();
+}
+
 /**
- * Screen title and project picker. Disclosure with links (each project is a page):
- * arrows/Home/End navigate, Esc closes and returns focus, clicking outside or tabbing out closes.
+ * Project picker. Disclosure with links (each project is a page): arrows/Home/End navigate,
+ * Esc closes and returns focus, clicking outside or tabbing out closes.
+ * `variant="title"`: the screen title on phones. `variant="sidebar"`: the context card at the
+ * top of the desktop sidebar (tile, name, address).
  */
-export function ProjectSwitcher({ projects, currentId }: { projects: ReadonlyArray<ProjectOption>; currentId: string }) {
+export function ProjectSwitcher({
+  projects,
+  currentId,
+  variant = "title",
+}: {
+  projects: ReadonlyArray<ProjectOption>;
+  currentId: string;
+  variant?: "title" | "sidebar";
+}) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -89,15 +105,35 @@ export function ProjectSwitcher({ projects, currentId }: { projects: ReadonlyArr
             setOpen(true);
           }
         }}
-        className="group -mx-2 block max-w-full rounded-md px-2 py-1 text-left hover:bg-papel focus-visible:outline-2 focus-visible:outline-grafite aria-expanded:bg-papel"
+        className={
+          variant === "sidebar"
+            ? "flex w-full items-center gap-2.5 rounded-lg border border-linha bg-papel py-2 pr-2 pl-2 text-left hover:border-grafite focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-grafite aria-expanded:border-grafite"
+            : "group -mx-2 block max-w-full rounded-md px-2 py-1 text-left hover:bg-papel focus-visible:outline-2 focus-visible:outline-grafite aria-expanded:bg-papel"
+        }
       >
-        <span className="wide text-[1.35rem] leading-[1.15] font-bold tracking-tight break-words sm:text-[1.6rem]">
-          {current?.name}
-          <ChevronDown
-            className="ml-1.5 inline-block size-5 align-[0.05em] text-lapis transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none"
-            aria-hidden
-          />
-        </span>
+        {variant === "sidebar" ? (
+          <>
+            <span
+              aria-hidden
+              className="wide grid size-8 shrink-0 place-items-center rounded-md bg-grafite text-[11px] font-bold text-papel"
+            >
+              {initials(current?.name ?? "")}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-grafite">{current?.name}</span>
+              {current?.address ? <span className="block truncate text-xs text-lapis">{current.address}</span> : null}
+            </span>
+            <ChevronsUpDown className="size-4 shrink-0 text-lapis" aria-hidden />
+          </>
+        ) : (
+          <span className="wide text-[1.35rem] leading-[1.15] font-bold tracking-tight break-words sm:text-[1.6rem]">
+            {current?.name}
+            <ChevronDown
+              className="ml-1.5 inline-block size-5 align-[0.05em] text-lapis transition-transform group-aria-expanded:rotate-180 motion-reduce:transition-none"
+              aria-hidden
+            />
+          </span>
+        )}
       </button>
 
       {open ? (
@@ -105,7 +141,7 @@ export function ProjectSwitcher({ projects, currentId }: { projects: ReadonlyArr
           ref={panelRef}
           id={panelId}
           onKeyDown={onPanelKeyDown}
-          className="absolute -inset-x-2 top-full z-30 mt-2 max-h-[min(28rem,65dvh)] origin-top overflow-y-auto rounded-lg bg-papel p-1.5 shadow-[0_18px_40px_-16px_rgb(30_36_39/0.45)] ring-1 ring-linha motion-safe:animate-dropdown-in"
+          className={`absolute ${variant === "sidebar" ? "inset-x-0 w-72" : "-inset-x-2"} top-full z-30 mt-2 max-h-[min(28rem,65dvh)] origin-top overflow-y-auto rounded-lg bg-papel p-1.5 shadow-[0_18px_40px_-16px_rgb(30_36_39/0.45)] ring-1 ring-linha motion-safe:animate-dropdown-in`}
         >
           <nav aria-label="Trocar de obra">
             <ProjectLinks projects={active} currentId={currentId} onNavigate={() => close(false)} />

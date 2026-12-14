@@ -22,7 +22,10 @@ const URGENT_SHOWN = 3;
 export default function OverviewPage({ params }: PageProps<"/obras/[projectId]">) {
   return (
     <>
-      <h2 className="sr-only">Resumo</h2>
+      {/* Phones: the project name is the screen title. Desktop: the project is in the sidebar, so the page is titled. */}
+      <h2 className="sr-only lg:not-sr-only lg:px-5 lg:pt-4 lg:pb-6 lg:wide lg:text-[1.6rem] lg:leading-8 lg:font-bold lg:tracking-tight">
+        Resumo
+      </h2>
       <Suspense fallback={<ListSkeleton rows={3} />}>
         <Overview params={params} />
       </Suspense>
