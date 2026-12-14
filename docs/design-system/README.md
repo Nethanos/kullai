@@ -62,4 +62,4 @@ Two animations, both ease-out: `sheet-up` 180ms (bottom sheet from 100% Y) and `
 
 ## Logo
 
-The mark (`src/app/icon.svg`, React: `<AppMark />` in `src/components/app-mark.tsx`): a `grafite` rounded tile, a `papel` square outline and an `interdicao` diagonal band, a barrier across a floor plan. The wordmark is typed, never drawn: “kull**Ai**” in Archivo, written `kullAi`.
+The mark (`src/app/icon.svg`, React: `<AppMark />` in `src/components/app-mark.tsx`): a `grafite` rounded tile holding a speech bubble laid as a `papel` brick wall (two courses, four bricks, the tail on the bottom-left brick). The top-right brick is `interdicao`: the group message that just became a record. It is the one place a signal colour appears as identity rather than status; keep it to the mark. The wordmark is typed, never drawn: “kull**Ai**” in Archivo, written `kullAi`.
