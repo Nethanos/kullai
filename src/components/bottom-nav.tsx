@@ -72,14 +72,10 @@ function useIsActive(projectId: string) {
   return (segment: Segment) => (segment === "" ? pathname === base : pathname.startsWith(`${base}${segment}`));
 }
 
-const sideItemClass = "flex items-center gap-3 rounded-md px-3 py-2 text-[15px] font-medium transition-colors";
-/** Current page: solid grafite, the same ink as the bottom bar's indicator, so it never reads as a hover. */
-const sideItemState = (current: boolean, onCard = false) =>
-  current
-    ? "bg-grafite text-papel"
-    : onCard
-      ? "text-lapis hover:bg-concreto hover:text-grafite"
-      : "text-lapis hover:bg-papel hover:text-grafite";
+const sideItemClass = "relative flex items-center gap-3 rounded-md px-3 py-2 text-[15px] transition-colors";
+/** Current page: papel, semibold and (inside a project) a grafite bar; hover only tints, so the two never look alike. */
+const sideItemState = (current: boolean) =>
+  current ? "bg-papel font-semibold text-grafite" : "font-medium text-lapis hover:bg-papel/50 hover:text-grafite";
 
 /** `/obras/<uuid>/...` → `<uuid>`; `/obras` and `/obras/nova` → null. */
 const PROJECT_PATH = /^\/obras\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i;
@@ -111,14 +107,12 @@ export function SidebarLinks({ projectNames = {} }: { projectNames?: Record<stri
 function SideNav({ projectId, name }: { projectId: string; name: string }) {
   const isActive = useIsActive(projectId);
   return (
-    <nav aria-label={`Seções da obra ${name}`} className="rounded-lg border border-linha bg-papel p-1.5">
-      <p className="px-3 pt-1.5 pb-2">
-        <span className="block text-xs text-lapis">Obra aberta</span>
-        <span className="wide block truncate text-[15px] font-bold tracking-tight text-grafite" title={name}>
-          {name}
-        </span>
+    <nav aria-label={`Seções da obra ${name}`} className="mt-5">
+      <p className="mb-1.5 truncate px-3 text-xs font-semibold text-lapis" title={name}>
+        {name}
       </p>
-      <ul className="space-y-0.5">
+      {/* The left rule ties the sections to the project; the current one marks it in grafite. */}
+      <ul className="ml-5 space-y-0.5 border-l border-linha pl-1.5">
         {SIDE.map(({ segment, label, icon: Icon }) => {
           const current = isActive(segment);
           return (
@@ -126,8 +120,9 @@ function SideNav({ projectId, name }: { projectId: string; name: string }) {
               <Link
                 href={`/obras/${projectId}${segment}`}
                 aria-current={current ? "page" : undefined}
-                className={`${sideItemClass} ${sideItemState(current, true)}`}
+                className={`${sideItemClass} ${sideItemState(current)}`}
               >
+                {current ? <span aria-hidden className="absolute inset-y-1.5 -left-2 w-[3px] rounded-full bg-grafite" /> : null}
                 <Icon className="size-[18px] shrink-0" strokeWidth={current ? 2.4 : 1.8} aria-hidden />
                 {label}
               </Link>

@@ -65,7 +65,7 @@ In a pair, secondary left (`flex-1`), primary right (`flex-[1.6]`). Pending: rep
 - Page column: `mx-auto max-w-md sm:max-w-xl lg:max-w-6xl lg:px-6`; gutters `px-4` (content) / `px-5` (headers); `space-y-3` between cards, `mt-6` / `space-y-6` between sections.
 - Respect safe areas: `pt-[max(1.25rem,env(safe-area-inset-top))]`, `pb-[env(safe-area-inset-bottom)]`.
 - Below `lg`: fixed bottom tab bar (leave room at the bottom). From `lg`: sidebar; multi-column grids (`lg:grid-cols-2 xl:grid-cols-3`).
-- Sidebar items: `rounded-md px-3 py-2 text-[15px] font-medium`; current page `bg-grafite text-papel` (never a light fill, which reads as hover), idle `text-lapis hover:bg-papel hover:text-grafite`. The open project's sections sit in a `papel` card (`rounded-lg border border-linha p-1.5`) headed by a 12px `lapis` “Obra aberta” and the project name in `wide`; inside it, hover is `bg-concreto`.
+- Sidebar items: `relative rounded-md px-3 py-2 text-[15px]`; current page `bg-papel font-semibold text-grafite`, idle `font-medium text-lapis hover:bg-papel/50 hover:text-grafite`. The open project's sections sit under its name (12px semibold `lapis`, truncated) in a list with a left rule (`ml-5 border-l border-linha pl-1.5`); the current section adds a 3px `grafite` bar over that rule (`absolute inset-y-1.5 -left-2 w-[3px] rounded-full bg-grafite`). No filled dark pill: grafite blocks belong to content (totals card, primary button).
 
 ## Icons
 
