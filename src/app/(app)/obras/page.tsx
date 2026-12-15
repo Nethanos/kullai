@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { ChevronDown, HardHat, MessageCircleWarning, Plus, TriangleExclamationPoint } from "lucide-react";
+import { ChevronDown, CreditCard, HardHat, MessageCircleWarning, Plus, TriangleExclamationPoint } from "lucide-react";
 import { AppMark } from "@/components/app-mark";
+import { AccountBillingNotice } from "@/components/billing-notice";
 import { EmptyState } from "@/components/empty-state";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { BudgetBar } from "@/components/budget-bar";
@@ -29,7 +30,16 @@ export default function ProjectsPage() {
           <Plus className="size-4" aria-hidden />
           Nova obra
         </Link>
-        <div className="lg:hidden">
+        {/* On desktop both live in the sidebar. */}
+        <div className="flex items-center lg:hidden">
+          <Link
+            href="/obras/assinatura"
+            className="rounded-md p-2 text-lapis hover:bg-papel hover:text-grafite"
+            aria-label="Assinatura"
+            title="Assinatura"
+          >
+            <CreditCard className="size-5" aria-hidden />
+          </Link>
           <LogoutButton />
         </div>
       </header>
@@ -54,6 +64,7 @@ async function ProjectsList() {
 
   return (
     <div className="space-y-4 px-4">
+      <AccountBillingNotice db={db} />
       {active.length > 0 ? <TodayLine summaries={active.map((project) => summaryOf(project.id))} /> : null}
 
       {projects.length === 0 ? (

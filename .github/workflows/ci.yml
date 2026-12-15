@@ -40,6 +40,10 @@ jobs:
       - name: Testes unitários
         run: npm test
 
+      # Regras de cobrança (teste, limites, só leitura) num Postgres em memória (PGlite).
+      - name: Regras de cobrança
+        run: npm run test:billing
+
       # O env.ts valida as variáveis só em runtime: o build não precisa de segredos.
       - name: Build de produção
         run: npm run build

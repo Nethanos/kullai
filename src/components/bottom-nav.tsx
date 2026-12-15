@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { ProjectSwitcher, type ProjectOption } from "@/components/project-switcher";
 import {
   ClipboardList,
+  CreditCard,
   Ellipsis,
   FolderOpen,
   House,
@@ -108,6 +109,22 @@ export function SidebarLinks({ projects = [] }: { projects?: ReadonlyArray<Proje
       <SideNav projectId={projectId} name={projects.find((p) => p.id === projectId)?.name ?? "Obra"} />
       <div className="mt-3">{allProjects}</div>
     </>
+  );
+}
+
+/** Account link at the foot of the desktop sidebar. */
+export function SidebarAccountLink() {
+  const pathname = usePathname();
+  const current = pathname === "/obras/assinatura";
+  return (
+    <Link
+      href="/obras/assinatura"
+      aria-current={current ? "page" : undefined}
+      className={`${sideItemClass} ${sideItemState(current)}`}
+    >
+      <CreditCard className="size-[18px] shrink-0" strokeWidth={current ? 2.4 : 1.8} aria-hidden />
+      Assinatura
+    </Link>
   );
 }
 

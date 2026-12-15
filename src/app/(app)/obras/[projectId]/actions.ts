@@ -14,6 +14,7 @@ import { applyMaterialsList, listMaterials, toCurrentMaterial } from "@/lib/db/m
 import { selectedApplication, diffList } from "@/lib/materials/diff";
 import { DailyLogSchema, ExpenseSchema, TaskSchema, type ExtractedEvent } from "@/lib/extraction/schema";
 import { parseDecimalInput } from "@/lib/format";
+import { projectWriteError } from "@/lib/billing/access";
 import { requireUser } from "@/lib/supabase/server";
 
 export type ActionState = { error: string | null };
@@ -119,6 +120,8 @@ export async function approveEventAction(_prev: ActionState, form: FormData): Pr
   const { db } = await requireUser();
   const ids = parseIds(form);
   if (ids === null) return { error: "Evento inválido." };
+  const blocked = await projectWriteError(db, ids.projectId);
+  if (blocked) return { error: blocked };
 
   // RLS: only returns the event if the user is a member of the project.
   const current = await getPendingReview(db, ids.projectId, ids.id);
@@ -158,6 +161,8 @@ export async function discardEventAction(_prev: ActionState, form: FormData): Pr
   const { db } = await requireUser();
   const ids = parseIds(form);
   if (ids === null) return { error: "Evento inválido." };
+  const blocked = await projectWriteError(db, ids.projectId);
+  if (blocked) return { error: blocked };
 
   const updated = await discardEvent(db, ids.projectId, ids.id);
   revalidateProject(ids.projectId);
@@ -168,6 +173,8 @@ export async function toggleDoneAction(projectId: string, id: string, done: bool
   const { db } = await requireUser();
   const ids = z.object({ projectId: IdSchema, id: IdSchema }).safeParse({ projectId, id });
   if (!ids.success) return { error: "Pendência inválida." };
+  const blocked = await projectWriteError(db, ids.data.projectId);
+  if (blocked) return { error: blocked };
 
   const updated = await setTaskDone(db, ids.data.projectId, ids.data.id, done);
   revalidatePath(`/obras/${ids.data.projectId}/gargalos`);

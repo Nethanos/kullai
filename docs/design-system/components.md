@@ -17,6 +17,8 @@ How the design tokens are applied in code. Reuse the existing component before w
 | Review queue (one item at a time; queue + card from `lg`) | `<TriageQueue events context />` | `src/components/triage-queue.tsx` |
 | Project navigation | `<BottomNav />` (< lg), `<SidebarLinks />` (≥ lg) | `src/components/bottom-nav.tsx` |
 | Auth screens | `<AuthShell>` + `<AuthForm>` | `src/components/auth/` |
+| Billing notice (read-only, trial ending) | `<AccountBillingNotice db />`, `<ProjectBillingNotice db projectId />` | `src/components/billing-notice.tsx` |
+| Subscribe / manage buttons | `<SubscribeButton plan label primary />`, `<ManageSubscriptionButton label />` | `src/components/billing-forms.tsx` |
 
 ## Recipes
 
@@ -46,6 +48,8 @@ In a pair, secondary left (`flex-1`), primary right (`flex-[1.6]`). Pending: rep
 
 **Inline error**: `role="alert"` + `text-sm text-interdicao`, or boxed `rounded bg-interdicao-claro px-3 py-2 text-sm text-interdicao`.
 **Success notice**: `role="status"` + `rounded-lg border border-prumo/30 bg-prumo-claro px-4 py-3 text-sm text-prumo`.
+
+**Read-only notice** (subscription blocks edits): `flex items-start gap-2 rounded-md bg-interdicao-claro px-3 py-2 text-sm font-medium text-interdicao` with `Lock`. **Trial ending**: same shape in `bg-trena-claro text-trena` with `Clock`, as a link to `/obras/assinatura`.
 
 **Blocker**: `border-interdicao` on the item + `<span aria-hidden className="fita-zebrada w-2 shrink-0" />` on its left edge + `TriangleExclamationPoint` with `text-sm font-semibold text-interdicao`. The `fita-zebrada` utility is for blockers only.
 

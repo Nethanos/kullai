@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { Archive, ChevronLeft, MessageCircleWarning, Settings } from "lucide-react";
+import { ProjectBillingNotice } from "@/components/billing-notice";
 import { BottomNav } from "@/components/bottom-nav";
 import { ProjectSwitcher } from "@/components/project-switcher";
 import { LogoutButton } from "@/components/page-header";
@@ -38,7 +39,7 @@ async function ProjectNav({ params }: { params: Params }) {
 
 async function ProjectHeader({ params }: { params: Params }) {
   const { projectId } = await params;
-  const [{ project }, projects] = await Promise.all([getProjectContext(projectId), getMyProjects()]);
+  const [{ db, project }, projects] = await Promise.all([getProjectContext(projectId), getMyProjects()]);
   const options = projects.map((p) => ({ id: p.id, name: p.name, address: p.address, archived: p.status === "archived" }));
 
   return (
@@ -89,6 +90,11 @@ async function ProjectHeader({ params }: { params: Params }) {
           Grupo do WhatsApp ainda não vinculado. Vincular agora
         </Link>
       ) : null}
+
+      {/* Billing: read-only (owner and members) or the owner's trial about to end. */}
+      <Suspense fallback={null}>
+        <ProjectBillingNotice db={db} projectId={project.id} className="mt-3 lg:mt-0 lg:mb-2" />
+      </Suspense>
     </header>
   );
 }
