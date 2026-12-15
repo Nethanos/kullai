@@ -34,7 +34,7 @@ npm run seed:local           # opcional: conta demo@obraplus.local / obraplus123
 npm run dev
 ```
 
-Emails de confirmação de cadastro e de recuperação de senha caem no Mailpit: `http://127.0.0.1:54324`.
+No ambiente local o cadastro entra direto, sem confirmar o email (`enable_confirmations: false` em `supabase/config.jsonc`; em produção a confirmação continua ligada no painel do Supabase). Emails de recuperação de senha caem no Mailpit: `http://127.0.0.1:54324`. Depois de mudar o `config.jsonc`, reinicie: `npx supabase stop && npx supabase start -x …`.
 
 Depois de alterar migrações: `npx supabase db reset` e `npm run db:types`.
 
