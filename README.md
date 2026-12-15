@@ -176,7 +176,7 @@ Quem paga é o dono de cada obra; convidados não pagam. A regra fica no banco (
 
 ### Configurar
 
-1. **Conta**: no Dashboard do Stripe, em Settings → Payment methods, deixe **Cartão** ativo. O Checkout pede só cartão (`payment_method_types: ["card"]`).
+1. **Conta**: no Dashboard do Stripe, em Settings → Payment methods, deixe **Cartão** ativo. O Checkout pede só cartão (`allowed_payment_method_types: ["card"]`).
 2. **Produtos, preços e portal**: com `STRIPE_SECRET_KEY` no `.env.local`, rode `npm run stripe:setup`. Ele cria os preços com as lookup keys `kullai_uma_obra_mensal` e `kullai_profissional_mensal`, configura o portal do cliente (troca de plano, forma de pagamento, faturas, cancelamento no fim do ciclo) e imprime `STRIPE_PORTAL_CONFIGURATION_ID`. Rode uma vez no sandbox e outra com a chave live.
 3. **Webhook**:
    - Produção: `npm run stripe:setup -- --webhook https://<app>/api/webhook/stripe` cria o endpoint e imprime `STRIPE_WEBHOOK_SECRET`.

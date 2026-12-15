@@ -88,7 +88,8 @@ export async function subscribeAction(_prev: BillingActionState, form: FormData)
         metadata: { user_id: user.id, plan: plan.id },
         ...(keepTrial ? { trial_end: Math.floor(trialEnd / 1000) } : {}),
       },
-      payment_method_types: ["card"],
+      // Filters the payment methods enabled in the Dashboard down to card.
+      allowed_payment_method_types: ["card"],
       tax_id_collection: { enabled: true },
       customer_update: { name: "auto", address: "auto" },
       allow_promotion_codes: true,
