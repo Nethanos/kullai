@@ -85,13 +85,13 @@ export async function subscribeAction(_prev: BillingActionState, form: FormData)
         metadata: { user_id: user.id, plan: plan.id },
         ...(keepTrial ? { trial_end: Math.floor(trialEnd / 1000) } : {}),
       },
+      // Pix Automático mandate. In subscription mode Stripe takes only `amount` and `payment_schedule`
+      // (it rejects `amount_type`; the default is already "maximum", up to this amount per cycle).
       payment_method_options: {
         pix: {
           mandate_options: {
             amount: PIX_MANDATE_MAX_AMOUNT,
-            amount_type: "maximum",
             payment_schedule: "monthly",
-            reference: "kullAi",
           },
         },
       },
