@@ -41,21 +41,21 @@ console.log("\nconta criada no cadastro");
 const row = (await db.query("select trial_ends_at - trial_started_at as d from public.billing_accounts where user_id=$1", [A])).rows[0];
 check("teste de 14 dias criado com o perfil", row && String(row.d) === "14 days", JSON.stringify(row));
 
-console.log("\nteste: até 5 obras");
+console.log("\nteste: 1 obra");
 await as(A);
 const ids = [];
-for (let i = 1; i <= 5; i++) ids.push((await create("Obra " + i)).id);
-check("cria 5 obras", ids.every(Boolean));
-let r = await create("Obra 6");
-check("6ª obra barrada", r.err?.includes("kullai:plan_limit"), JSON.stringify(r));
+ids.push((await create("Obra 1")).id);
+check("cria a obra do teste", !!ids[0]);
+let r = await create("Obra 2");
+check("2ª obra barrada no teste", r.err?.includes("kullai:plan_limit"), JSON.stringify(r));
 let o = await overview();
-check("overview: trial, 5/5", o.state === "trial" && o.project_limit === 5 && o.active_projects === 5 && o.block_reason === null, JSON.stringify(o));
+check("overview: trial, 1/1", o.state === "trial" && o.project_limit === 1 && o.active_projects === 1 && o.block_reason === null, JSON.stringify(o));
 
 console.log("\narquivar não libera vaga no ciclo");
-await setStatus(ids[4], "archived");
-r = await create("Obra 6");
+await setStatus(ids[0], "archived");
+r = await create("Obra 2");
 check("criar depois de arquivar continua barrado", r.err?.includes("kullai:plan_limit"), JSON.stringify(r));
-r = await setStatus(ids[4], "active");
+r = await setStatus(ids[0], "active");
 check("reativar a obra arquivada no mesmo ciclo é livre", r.ok, JSON.stringify(r));
 
 console.log("\nacesso de membro e de quem não é membro");
@@ -72,27 +72,39 @@ await as(A);
 await acct("trial_started_at = now() - interval '20 days', trial_ends_at = now() - interval '6 days'");
 o = await overview();
 check("estado trial_ended, só leitura", o.state === "trial_ended" && o.block_reason === "trial_ended", JSON.stringify(o));
-r = await create("Obra 7");
+r = await create("Obra 2");
 check("criar barrado com billing_inactive", r.err?.includes("kullai:billing_inactive"), JSON.stringify(r));
-r = await setStatus(ids[1], "archived");
-check("arquivar continua permitido", r.ok, JSON.stringify(r));
 a = await access(ids[0]);
 check("project_access: só leitura (trial_ended)", a.can_write === false && a.reason === "trial_ended" && a.is_owner === true, JSON.stringify(a));
+r = await setStatus(ids[0], "archived");
+check("arquivar continua permitido", r.ok, JSON.stringify(r));
 
-console.log("\nassinatura ativa no plano Uma obra com 4 obras ativas");
-await acct("plan='uma_obra', subscription_status='active', current_period_start=now() + interval '1 second', current_period_end=now() + interval '30 days'");
+console.log("\nassinatura Profissional: até 5 obras no ciclo");
+await acct("plan='profissional', subscription_status='active', current_period_start=now() + interval '1 second', current_period_end=now() + interval '30 days'");
+r = await setStatus(ids[0], "active");
+check("reativa a obra arquivada antes do ciclo (gasta vaga)", r.ok, JSON.stringify(r));
+for (let i = 2; i <= 5; i++) ids.push((await create("Obra " + i)).id);
+check("cria até 5", ids.length === 5 && ids.every(Boolean), JSON.stringify(ids));
+r = await create("Obra 6");
+check("6ª obra barrada no Profissional", r.err?.includes("kullai:plan_limit"), JSON.stringify(r));
+
+console.log("\ndowngrade para Uma obra com 5 obras ativas");
+// The cycle started before the archiving below, so those projects keep counting in it.
+await acct("plan='uma_obra', current_period_start = now() - interval '1 second'");
 o = await overview();
-check("over_limit (4 ativas, limite 1)", o.state === "subscribed" && o.project_limit === 1 && o.block_reason === "over_limit", JSON.stringify(o));
-for (const id of [ids[2], ids[3], ids[4]]) await setStatus(id, "archived");
+check("over_limit (5 ativas, limite 1)", o.state === "subscribed" && o.project_limit === 1 && o.block_reason === "over_limit", JSON.stringify(o));
+for (const id of ids.slice(1)) await setStatus(id, "archived");
 o = await overview();
 check("arquivando até 1 ativa, volta a editar", o.active_projects === 1 && o.block_reason === null, JSON.stringify(o));
-r = await create("Obra 8");
+r = await create("Obra 7");
 check("2ª obra no Uma obra barrada", r.err?.includes("kullai:plan_limit"), JSON.stringify(r));
 
-console.log("\nupgrade para Profissional");
+console.log("\nupgrade de volta para Profissional no mesmo ciclo");
 await acct("plan='profissional'");
-r = await create("Obra 8");
-check("cria no Profissional", !!r.id, JSON.stringify(r));
+r = await setStatus(ids[1], "active");
+check("reativar obra arquivada neste ciclo é livre", r.ok, JSON.stringify(r));
+r = await create("Obra 7");
+check("obra nova barrada: as 5 vagas do ciclo já foram usadas", r.err?.includes("kullai:plan_limit"), JSON.stringify(r));
 
 console.log("\npagamento pendente e cancelada");
 await acct("subscription_status='past_due'");

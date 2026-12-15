@@ -7,7 +7,7 @@ import { trialDaysLeft } from "@/components/billing-notice";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { LogoutButton } from "@/components/page-header";
 import { getBillingOverview, readOnlyMessage, type BillingOverview } from "@/lib/billing/access";
-import { PLANS, PLAN_IDS, type PlanId } from "@/lib/billing/plans";
+import { PLANS, PLAN_IDS, TRIAL_PROJECT_LIMIT, type PlanId } from "@/lib/billing/plans";
 import { getStripe } from "@/lib/billing/stripe";
 import { syncStripeCustomer } from "@/lib/billing/sync";
 import { localDate } from "@/lib/dates";
@@ -154,7 +154,9 @@ function StatusCard({ overview }: { overview: BillingOverview }) {
           <p className="wide mt-0.5 text-lg font-bold tracking-tight">
             {days <= 1 ? "Termina amanhã" : `${days} dias restantes`}
           </p>
-          <p className="text-sm text-lapis">Até {day(overview.trial_ends_at)}, com até 5 obras ativas.</p>
+          <p className="text-sm text-lapis">
+            Até {day(overview.trial_ends_at)}, com {TRIAL_PROJECT_LIMIT === 1 ? "1 obra ativa" : `até ${TRIAL_PROJECT_LIMIT} obras ativas`}.
+          </p>
         </>
       ) : (
         <>

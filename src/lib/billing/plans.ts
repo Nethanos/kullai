@@ -38,7 +38,8 @@ export const PLANS: Record<PlanId, Plan> = {
 };
 
 export const TRIAL_DAYS = 14;
-export const TRIAL_PROJECT_LIMIT = 5;
+/** Must match the trial branch of `billing.account_state()`. */
+export const TRIAL_PROJECT_LIMIT = 1;
 
 export function planFromLookupKey(lookupKey: string | null | undefined): PlanId | null {
   return PLAN_IDS.find((id) => PLANS[id].lookupKey === lookupKey) ?? null;

@@ -169,7 +169,7 @@ Quem paga é o dono de cada obra; convidados não pagam. A regra fica no banco (
 | Preço | R$ 49,00/mês | R$ 149,00/mês |
 | Obras ativas no ciclo | 1 | 5 |
 
-- **Teste grátis**: 14 dias a partir do cadastro, sem cartão, até 5 obras. Fica só no app: nada é criado no Stripe até a pessoa assinar. Quem assina durante o teste mantém os dias restantes (a primeira cobrança é no fim do teste).
+- **Teste grátis**: 14 dias a partir do cadastro, sem cartão, 1 obra (cada obra é um grupo alimentando a IA; com 1 obra, qualquer plano escolhido depois comporta o que a pessoa já tem). Fica só no app: nada é criado no Stripe até a pessoa assinar. Quem assina durante o teste mantém os dias restantes (a primeira cobrança é no fim do teste).
 - **Obras no ciclo**: conta toda obra que ficou ativa em algum dia do ciclo. Arquivar não libera vaga até o próximo ciclo; reativar uma obra arquivada no mesmo ciclo não gasta vaga nova. Um gatilho no banco barra criar ou reativar acima do limite.
 - **Só leitura**: sem teste e sem assinatura em dia (`past_due`, `unpaid`, cancelada) ou com mais obras ativas que o plano, as obras ficam só para leitura: as ações de servidor recusam edições e a ingestão ignora as mensagens do grupo antes de chamar a IA. Arquivar obras, ver a assinatura e pagar continuam liberados.
 - **Pagamento**: só cartão de crédito, cobrado automaticamente. O Stripe não oferece Pix Automático para contas brasileiras (só Pix de pagamento único), e Pix avulso não renova assinatura sozinho. Upgrade vale na hora, com a diferença proporcional na próxima fatura; downgrade vale no fim do ciclo pago.

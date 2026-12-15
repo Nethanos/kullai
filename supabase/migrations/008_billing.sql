@@ -4,7 +4,7 @@
 -- Plans (Stripe prices with lookup keys, see scripts/stripe-setup.ts):
 --   uma_obra      → 1 project active in the billing cycle
 --   profissional  → 5 projects active in the billing cycle
--- Trial: 14 days from sign-up, no card, up to 5 projects.
+-- Trial: 14 days from sign-up, no card, 1 project (each project is a WhatsApp group feeding the AI).
 --
 -- "Active in the cycle" counts every project that was active on any day of the
 -- current cycle, so archiving and reactivating does not free a slot. A project
@@ -128,7 +128,7 @@ BEGIN
     project_limit := billing.plan_limit(a.plan);
     period_start := coalesce(a.current_period_start, a.trial_started_at);
   ELSIF a.trial_ends_at > now() THEN
-    state := 'trial'; project_limit := 5; period_start := a.trial_started_at;
+    state := 'trial'; project_limit := 1; period_start := a.trial_started_at;
   ELSIF a.subscription_status IN ('past_due', 'unpaid', 'incomplete', 'paused') THEN
     state := 'payment_pending'; project_limit := 0; period_start := coalesce(a.current_period_start, a.trial_started_at);
   ELSIF a.subscription_status IN ('canceled', 'incomplete_expired') THEN
