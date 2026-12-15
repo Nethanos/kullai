@@ -258,7 +258,9 @@
       // addresses. If disabled, only the new email is required to confirm.
       "double_confirm_changes": true,
       // If enabled, users need to confirm their email address before signing in.
-      "enable_confirmations": true,
+      // Off locally so sign-up logs in right away. Production keeps it on (Supabase Dashboard →
+      // Authentication → Sign In / Providers → Email); this file only configures the local stack.
+      "enable_confirmations": false,
       // If enabled, users will need to reauthenticate or have logged in recently to change their password.
       "secure_password_change": false,
       // If enabled, users will need to provide their current password to change their password, unless
