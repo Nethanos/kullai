@@ -7,7 +7,7 @@ import { trialDaysLeft } from "@/components/billing-notice";
 import { ListSkeleton } from "@/components/list-skeleton";
 import { LogoutButton } from "@/components/page-header";
 import { getBillingOverview, readOnlyMessage, type BillingOverview } from "@/lib/billing/access";
-import { PIX_MANDATE_MAX_AMOUNT, PLANS, PLAN_IDS, type PlanId } from "@/lib/billing/plans";
+import { PLANS, PLAN_IDS, type PlanId } from "@/lib/billing/plans";
 import { getStripe } from "@/lib/billing/stripe";
 import { syncStripeCustomer } from "@/lib/billing/sync";
 import { localDate } from "@/lib/dates";
@@ -100,10 +100,10 @@ async function BillingContent({ searchParams }: Pick<PageProps<"/obras/assinatur
           Como funciona a cobrança
         </h2>
         <ul className="mt-1.5 list-disc space-y-1 pl-5">
-          <li>Pague com cartão de crédito ou Pix Automático.</li>
+          <li>Pagamento com cartão de crédito, cobrado automaticamente todo mês.</li>
           <li>
-            No Pix Automático, você autoriza no app do banco débitos de até {reais(PIX_MANDATE_MAX_AMOUNT)} por mês, para poder trocar de
-            plano sem autorizar de novo. O débito é sempre o valor do seu plano, e o banco avisa 3 dias antes.
+            Ao mudar para o Profissional, o novo limite vale na hora e a diferença proporcional vem na próxima fatura. Ao voltar
+            para Uma obra, a mudança vale no fim do ciclo já pago.
           </li>
           <li>Conta toda obra que ficou ativa em algum dia do ciclo: arquivar uma obra não libera a vaga até o próximo ciclo.</li>
           <li>Sem pagamento, as obras ficam só para leitura e as mensagens do grupo deixam de ser registradas.</li>
@@ -121,7 +121,7 @@ function CheckoutNotice({ subscribed }: { subscribed: boolean }) {
     </p>
   ) : (
     <p role="status" className="rounded-lg border border-linha bg-papel px-4 py-3 text-sm">
-      Recebemos seu pedido. Com Pix, a confirmação pode levar alguns minutos. Atualize a página para ver o plano.
+      Recebemos seu pedido. A confirmação pode levar alguns instantes. Atualize a página para ver o plano.
     </p>
   );
 }

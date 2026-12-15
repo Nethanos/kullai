@@ -2,7 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { getAppEnv, getStripeEnv } from "@/env";
-import { PIX_MANDATE_MAX_AMOUNT, PLANS, isPlanId } from "@/lib/billing/plans";
+import { PLANS, isPlanId } from "@/lib/billing/plans";
 import { getStripe } from "@/lib/billing/stripe";
 import { getServiceDb } from "@/lib/db/client";
 import { requireUser, type SessionUser } from "@/lib/supabase/server";
@@ -46,7 +46,10 @@ async function ensureCustomer(user: SessionUser, existing: string | null): Promi
   return customer.id;
 }
 
-/** Opens Stripe Checkout for the chosen plan (card or Pix Automático). */
+/**
+ * Opens Stripe Checkout for the chosen plan. Card only: Stripe offers recurring Pix (Pix Automático)
+ * only to accounts outside Brazil, and one-time Pix cannot renew a subscription by itself.
+ */
 export async function subscribeAction(_prev: BillingActionState, form: FormData): Promise<BillingActionState> {
   const { db, user } = await requireUser();
   const planId = form.get("plan");
@@ -85,16 +88,7 @@ export async function subscribeAction(_prev: BillingActionState, form: FormData)
         metadata: { user_id: user.id, plan: plan.id },
         ...(keepTrial ? { trial_end: Math.floor(trialEnd / 1000) } : {}),
       },
-      // Pix Automático mandate. In subscription mode Stripe takes only `amount` and `payment_schedule`
-      // (it rejects `amount_type`; the default is already "maximum", up to this amount per cycle).
-      payment_method_options: {
-        pix: {
-          mandate_options: {
-            amount: PIX_MANDATE_MAX_AMOUNT,
-            payment_schedule: "monthly",
-          },
-        },
-      },
+      payment_method_types: ["card"],
       tax_id_collection: { enabled: true },
       customer_update: { name: "auto", address: "auto" },
       allow_promotion_codes: true,

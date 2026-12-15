@@ -109,7 +109,7 @@ $$;
  *   project_limit projects allowed in the cycle (0 = read-only)
  *   period_start  start of the cycle used to count projects
  * A valid subscription wins over the app trial; the app trial wins over a
- * subscription that is still being set up (abandoned checkout, first Pix pending).
+ * subscription that is still being set up (abandoned checkout, first payment pending).
  */
 CREATE FUNCTION billing.account_state(p_user UUID, OUT state TEXT, OUT project_limit INTEGER, OUT period_start TIMESTAMPTZ)
 LANGUAGE plpgsql

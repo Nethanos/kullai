@@ -77,8 +77,8 @@ async function ensurePortal(prices: Stripe.Price[]): Promise<Stripe.BillingPorta
           product: typeof price.product === "string" ? price.product : price.product.id,
           prices: [price.id],
         })),
-        // Pix Automático allows one charge per cycle: no mid-cycle proration invoices.
-        proration_behavior: "none",
+        // Upgrades apply now and the prorated difference is added to the next invoice.
+        proration_behavior: "create_prorations",
         // Downgrades take effect at the end of the paid cycle.
         schedule_at_period_end: { conditions: [{ type: "decreasing_item_amount" }] },
       },
@@ -123,7 +123,7 @@ async function main() {
   }
 
   console.log(`\nSTRIPE_PORTAL_CONFIGURATION_ID=${portal.id}`);
-  console.log("\nIn the Dashboard, enable card and Pix in Settings → Payment methods, and turn on Pix Automático if your account shows the option.");
+  console.log("\nCheckout offers card only (Pix Automático is not available to Brazilian Stripe accounts).");
 }
 
 main().catch((error: unknown) => {

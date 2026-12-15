@@ -172,11 +172,11 @@ Quem paga é o dono de cada obra; convidados não pagam. A regra fica no banco (
 - **Teste grátis**: 14 dias a partir do cadastro, sem cartão, até 5 obras. Fica só no app: nada é criado no Stripe até a pessoa assinar. Quem assina durante o teste mantém os dias restantes (a primeira cobrança é no fim do teste).
 - **Obras no ciclo**: conta toda obra que ficou ativa em algum dia do ciclo. Arquivar não libera vaga até o próximo ciclo; reativar uma obra arquivada no mesmo ciclo não gasta vaga nova. Um gatilho no banco barra criar ou reativar acima do limite.
 - **Só leitura**: sem teste e sem assinatura em dia (`past_due`, `unpaid`, cancelada) ou com mais obras ativas que o plano, as obras ficam só para leitura: as ações de servidor recusam edições e a ingestão ignora as mensagens do grupo antes de chamar a IA. Arquivar obras, ver a assinatura e pagar continuam liberados.
-- **Pagamento**: cartão e Pix Automático. No Pix, o cliente autoriza no banco débitos de até R$ 149,00 por mês (o preço do Profissional), para trocar de plano sem nova autorização; o banco avisa 3 dias antes de cada débito. Como o Pix só cobra uma vez por ciclo, a troca de plano não gera cobrança proporcional: o upgrade vale na hora e o novo preço entra na próxima fatura; o downgrade vale no fim do ciclo pago.
+- **Pagamento**: só cartão de crédito, cobrado automaticamente. O Stripe não oferece Pix Automático para contas brasileiras (só Pix de pagamento único), e Pix avulso não renova assinatura sozinho. Upgrade vale na hora, com a diferença proporcional na próxima fatura; downgrade vale no fim do ciclo pago.
 
 ### Configurar
 
-1. **Conta**: no Dashboard do Stripe, em Settings → Payment methods, ative **Cartão** e **Pix**, e o Pix Automático se a conta mostrar a opção (a documentação do Stripe não é clara sobre contas brasileiras; confirme no sandbox). Deixe Boleto desligado.
+1. **Conta**: no Dashboard do Stripe, em Settings → Payment methods, deixe **Cartão** ativo. O Checkout pede só cartão (`payment_method_types: ["card"]`).
 2. **Produtos, preços e portal**: com `STRIPE_SECRET_KEY` no `.env.local`, rode `npm run stripe:setup`. Ele cria os preços com as lookup keys `kullai_uma_obra_mensal` e `kullai_profissional_mensal`, configura o portal do cliente (troca de plano, forma de pagamento, faturas, cancelamento no fim do ciclo) e imprime `STRIPE_PORTAL_CONFIGURATION_ID`. Rode uma vez no sandbox e outra com a chave live.
 3. **Webhook**:
    - Produção: `npm run stripe:setup -- --webhook https://<app>/api/webhook/stripe` cria o endpoint e imprime `STRIPE_WEBHOOK_SECRET`.
@@ -186,6 +186,5 @@ Quem paga é o dono de cada obra; convidados não pagam. A regra fica no banco (
 ### Testar no sandbox
 
 - Cartão aprovado `4242 4242 4242 4242`; recusado `4000 0000 0000 0341` (salva, mas falha na cobrança).
-- Pix: CPF `000.000.000-00` e **Simulate scan** na página de teste. E-mails como `succeed_immediately@test.com` ou `expire_immediately@test.com` simulam aprovação ou expiração.
 - Para ver a renovação e a falha de pagamento sem esperar um mês, use os relógios de teste (Test clocks) do Stripe.
 

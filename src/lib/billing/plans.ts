@@ -40,13 +40,6 @@ export const PLANS: Record<PlanId, Plan> = {
 export const TRIAL_DAYS = 14;
 export const TRIAL_PROJECT_LIMIT = 5;
 
-/**
- * Pix Automático: the customer authorizes a maximum per cycle in their bank app, and a charge
- * above it fails. Every plan asks for the highest price so switching to Profissional keeps
- * working without a new authorization; the bank only debits the plan's actual price.
- */
-export const PIX_MANDATE_MAX_AMOUNT = PLANS.profissional.amount;
-
 export function planFromLookupKey(lookupKey: string | null | undefined): PlanId | null {
   return PLAN_IDS.find((id) => PLANS[id].lookupKey === lookupKey) ?? null;
 }
