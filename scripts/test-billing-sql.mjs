@@ -65,7 +65,7 @@ check("membro vê can_write e is_owner=false", a.can_write === true && a.is_owne
 await as(C); a = await access(ids[0]);
 check("não membro recebe null", a === null, JSON.stringify(a));
 await as(""); a = await access(ids[0]);
-check("service role (sem usuário) consulta", a?.can_write === true, JSON.stringify(a));
+check("service role (sem usuário) consulta, is_owner=false", a?.can_write === true && a?.is_owner === false, JSON.stringify(a));
 
 console.log("\nteste acabou sem assinatura");
 await as(A);
