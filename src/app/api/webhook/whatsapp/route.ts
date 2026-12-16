@@ -34,15 +34,22 @@ export async function POST(request: NextRequest) {
     acceptOwn: env.WHATSAPP_ACCEPT_OWN,
   });
   if (parsed.kind === "skip") {
+    // Status updates and direct chats are constant noise; everything else is worth a line.
+    if (parsed.reason !== "irrelevant_event" && parsed.reason !== "not_group") {
+      console.info(`[webhook/whatsapp] ignored: ${parsed.reason}`);
+    }
     return NextResponse.json({ status: "ignored", reason: parsed.reason });
   }
 
   try {
     const project = await resolveProject(parsed.groupJid, parsed.text);
     if (project.kind === "skip") {
+      // No message text in the log: only ids and the reason.
+      console.info(`[webhook/whatsapp] ignored ${parsed.messageId} from group ${parsed.groupJid}: ${project.reason}`);
       return NextResponse.json({ status: "ignored", reason: project.reason });
     }
     if (project.kind === "linked") {
+      console.info(`[webhook/whatsapp] group ${parsed.groupJid} linked to project ${project.projectId}`);
       return NextResponse.json({ status: "linked", projectId: project.projectId });
     }
 
@@ -66,6 +73,9 @@ export async function POST(request: NextRequest) {
       fileName: parsed.fileName,
       loadMedia,
     });
+    console.info(
+      `[webhook/whatsapp] ${parsed.messageId} (${mediaType}) project ${project.projectId}: ${result.status}${"types" in result ? ` [${result.types.join(", ")}]` : ""}`,
+    );
     return NextResponse.json(result);
   } catch (error) {
     console.error("[webhook/whatsapp] failed to process message", parsed.messageId, error);
